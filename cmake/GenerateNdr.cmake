@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Script-mode entry point; no Samba development libraries are needed here.
+foreach(required PIDL_EXECUTABLE DNSP_SOURCE_DIR DNSP_OUTPUT_DIR DNSP_STAGE_DIR)
+    if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
+        message(FATAL_ERROR "Missing ${required}")
+    endif()
+endforeach()
+
+if(NOT EXISTS "${PIDL_EXECUTABLE}")
+    message(FATAL_ERROR "PIDL executable does not exist: ${PIDL_EXECUTABLE}")
+endif()
+
+file(MAKE_DIRECTORY "${DNSP_STAGE_DIR}/gen_ndr")
+
+foreach(interface dnsp dnsserver)
+    set(arguments --header --ndr-parser)
+    if(interface STREQUAL "dnsserver")
+        list(APPEND arguments --client)
+    endif()
+
+    execute_process(
+        COMMAND "${PIDL_EXECUTABLE}" ${arguments}
+            --outputdir=gen_ndr
+            "--includedir=${DNSP_SOURCE_DIR}/samba/idl"
+            -- "${DNSP_SOURCE_DIR}/samba/idl/${interface}.idl"
+        WORKING_DIRECTORY "${DNSP_STAGE_DIR}"
+        RESULT_VARIABLE result
+        OUTPUT_VARIABLE output
+        ERROR_VARIABLE errors
+    )
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR
+            "PIDL failed for ${interface}. Use Samba PIDL 4.22 with its own Perl modules.\n"
+            "${output}${errors}"
+        )
+    endif()
+    if(NOT "${errors}" STREQUAL "")
+        message(STATUS "${errors}")
+    endif()
+endforeach()
+
+set(generated_files
+    dnsp.h
+    ndr_dnsp.h
+    ndr_dnsp.c
+    dnsserver.h
+    ndr_dnsserver.h
+    ndr_dnsserver.c
+    ndr_dnsserver_c.h
+    ndr_dnsserver_c.c
+)
+
+file(MAKE_DIRECTORY "${DNSP_OUTPUT_DIR}")
+foreach(name IN LISTS generated_files)
+    file(READ "${DNSP_STAGE_DIR}/gen_ndr/${name}" content)
+
+    # Adapt only include paths from the Samba source tree to the installed SDK.
+    foreach(header dnsp.h dnsserver.h ndr_dnsp.h ndr_dnsserver.h ndr_dnsserver_c.h)
+        string(REPLACE "#include \"gen_ndr/${header}\""
+            "#include <gen_ndr/${header}>" content "${content}")
+    endforeach()
+    foreach(interface dnsp dnsserver)
+        string(REPLACE "#include \"../librpc/ndr/ndr_${interface}.h\""
+            "#include <samba/ndr/ndr_${interface}.h>" content "${content}")
+    endforeach()
+    foreach(header time.h data_blob.h)
+        string(REPLACE "#include \"lib/util/${header}\""
+            "#include <util/${header}>" content "${content}")
+    endforeach()
+
+    file(WRITE "${DNSP_OUTPUT_DIR}/${name}" "${content}")
+endforeach()
+
+message(STATUS "Updated eight generated files in ${DNSP_OUTPUT_DIR}")

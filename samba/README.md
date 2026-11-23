@@ -1,0 +1,45 @@
+# Заимствованные файлы Samba
+
+Версия: **Samba 4.22.11-alt4**, ALT p11.
+
+- Репозиторий: <https://git.altlinux.org/gears/s/samba.git>
+- Исходный ref: `v4.22.11-alt4`
+- Зафиксированный объект: `27e73a469d7b9cfc3b80c6984e9ab0bf4adf9497`
+- Package commit: `e5f00221b0158f13b819964d84a6515454eed595`
+
+Файлы ниже скопированы без изменения содержимого. Оригинальные уведомления
+сохранены; основной текст GPLv3 Samba находится в корневом `LICENSE.md`.
+
+| Локальный файл | Путь в Samba | SHA256 |
+|---|---|---|
+| `idl/idl_types.h` | `librpc/idl/idl_types.h` | `43c86a61eda1e8e2cabdb713e2aee159790d49207b0487828f632206cc994f89` |
+| `idl/misc.idl` | `librpc/idl/misc.idl` | `cddb591e9ae751c9500154b542b1221be44d228f966e5874f373d59621eaf63b` |
+| `idl/dnsp.idl` | `librpc/idl/dnsp.idl` | `03e3c8531c39494bd0a087d520f3e2875ad612eef4e0d9cd234e5bc98a914485` |
+| `idl/dnsserver.idl` | `librpc/idl/dnsserver.idl` | `9be3ec59e518029504c8688cbc706eb66ff3942ec75ab609e03bf085e28f85c1` |
+| `ndr/ndr_dnsp.h` | `librpc/ndr/ndr_dnsp.h` | `6ce6e3e219c553124ff0f644d9efac7ab45dca6da8e7ba550afe624cd1aab282` |
+| `ndr/ndr_dnsserver.h` | `librpc/ndr/ndr_dnsserver.h` | `08f970755b9c1141c76c873c64e012bf16afd56e6561b90af9395179a337d0c4` |
+
+Реализации helpers (`.c`) не копируются: проверенные необходимые символы
+есть в библиотеках ALT Samba 4.22. Протокольная сборка связывается с
+`ndr_nbt` и `libndr-samba-private-samba.so`. Это осознанная private-зависимость,
+а не обещание стабильности её ABI.
+
+## Генерация
+
+Использован `samba-pidl-4.22.11-alt4.noarch.rpm` из p11.
+SHA256 RPM: `7706915d5949ee147cbd1e93034dc7ee663cabaa90eb4ef38edfa575b675a034`.
+Подпись и контрольные суммы RPM проверены ключом ALT `925E1FF4`.
+
+- `dnsp.idl`: `--header --ndr-parser`;
+- `dnsserver.idl`: `--header --ndr-parser --client`;
+- `misc.idl` — импорт, его общие NDR-типы/кодеки предоставляет SDK Samba.
+
+После PIDL `cmake/GenerateNdr.cmake` нормализует только пути включения:
+
+- локальные `"gen_ndr/..."` → `<gen_ndr/...>`;
+- `"../librpc/ndr/ndr_*.h"` → `<samba/ndr/ndr_*.h>`;
+- `"lib/util/time.h"` и `"lib/util/data_blob.h"` → `<util/...>`.
+
+Эта адаптация не меняет протокольные типы или алгоритмы NDR. При обновлении
+нужно согласованно обновить версию IDL, helper-заголовки, PIDL, зависимости
+сборки, контрольные суммы и generated-файлы.

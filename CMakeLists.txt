@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+cmake_minimum_required(VERSION 3.20)
+
+project(libdnsp VERSION 0.0.1 LANGUAGES C)
+
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
+    message(FATAL_ERROR "Use an out-of-source build: cmake -S . -B build")
+endif()
+
+include(GNUInstallDirs)
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+
+option(DNSP_BUILD_LIBRARY "Build the library with the Samba 4.22 SDK" ON)
+
+# Normal builds use the checked-in generated sources. Regeneration is explicit.
+find_package(PIDL QUIET)
+if(PIDL_FOUND)
+    add_custom_target(regenerate-ndr
+        COMMAND "${CMAKE_COMMAND}"
+            "-DPIDL_EXECUTABLE=${PIDL_EXECUTABLE}"
+            "-DDNSP_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+            "-DDNSP_OUTPUT_DIR=${CMAKE_CURRENT_SOURCE_DIR}/generated/gen_ndr"
+            "-DDNSP_STAGE_DIR=${CMAKE_CURRENT_BINARY_DIR}/pidl-stage"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateNdr.cmake"
+        COMMENT "Regenerating private DNS NDR codecs and RPC client"
+        VERBATIM
+    )
+endif()
+
+if(DNSP_BUILD_LIBRARY)
+    add_subdirectory(src)
+endif()

@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+find_package(PkgConfig REQUIRED)
+
+# Samba 4.22 uses libndr ABI 6; do not silently build with the older ABI 5 SDK.
+pkg_check_modules(SAMBA REQUIRED IMPORTED_TARGET
+    ndr>=6.0.0
+    ndr_nbt
+    dcerpc
+    samba-credentials
+    samba-hostconfig
+    tevent
+    talloc
+)
+
+# ALT Samba provides the handwritten DNSSERVER helpers in this private library.
+# Its ABI is tied to the installed Samba build, not to our public API.
+find_library(DNSP_NDR_SAMBA_LIBRARY
+    NAMES ndr-samba-private-samba
+    HINTS ${SAMBA_LIBRARY_DIRS}
+    PATH_SUFFIXES samba
+    REQUIRED
+)
+
+add_library(dnsp SHARED
+    dnsp_private.h
+    dnsp_client.c
+    dnsp_zone.c
+    dnsp_node.c
+    dnsp_record.c
+    dnsp_record_convert.c
+    dnsp_result.c
+    dnsp_name.c
+    dnsp_error.c
+    "${PROJECT_SOURCE_DIR}/generated/gen_ndr/ndr_dnsp.c"
+    "${PROJECT_SOURCE_DIR}/generated/gen_ndr/ndr_dnsserver.c"
+    "${PROJECT_SOURCE_DIR}/generated/gen_ndr/ndr_dnsserver_c.c"
+)
+
+set_target_properties(dnsp PROPERTIES
+    VERSION "${PROJECT_VERSION}"
+    SOVERSION "${PROJECT_VERSION_MAJOR}"
+    C_STANDARD 11
+    C_STANDARD_REQUIRED YES
+    C_EXTENSIONS YES
+)
+
+target_include_directories(dnsp
+    PUBLIC
+        "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>"
+        "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
+    PRIVATE
+        "${PROJECT_SOURCE_DIR}"
+        "${PROJECT_SOURCE_DIR}/generated"
+)
+target_link_libraries(dnsp PRIVATE
+    PkgConfig::SAMBA
+    "${DNSP_NDR_SAMBA_LIBRARY}"
+)
+target_link_options(dnsp PRIVATE "LINKER:--no-undefined")
+
+install(TARGETS dnsp EXPORT LibDnspTargets
+    LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+)
+install(FILES "${PROJECT_SOURCE_DIR}/include/libdnsp/dnsp.h"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/libdnsp"
+)
+
+include(CMakePackageConfigHelpers)
+set(config_destination "${CMAKE_INSTALL_LIBDIR}/cmake/LibDnsp")
+configure_package_config_file(
+    "${PROJECT_SOURCE_DIR}/cmake/LibDnspConfig.cmake.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/LibDnspConfig.cmake"
+    INSTALL_DESTINATION "${config_destination}"
+)
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/LibDnspConfigVersion.cmake"
+    VERSION "${PROJECT_VERSION}"
+    COMPATIBILITY SameMajorVersion
+)
+install(EXPORT LibDnspTargets
+    FILE LibDnspTargets.cmake
+    NAMESPACE LibDnsp::
+    DESTINATION "${config_destination}"
+)
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/LibDnspConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/LibDnspConfigVersion.cmake"
+    DESTINATION "${config_destination}"
+)
+
+configure_file("${PROJECT_SOURCE_DIR}/cmake/libdnsp.pc.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/libdnsp.pc" @ONLY)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/libdnsp.pc"
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig"
+)
