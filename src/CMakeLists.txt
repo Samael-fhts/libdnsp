@@ -61,7 +61,10 @@ target_link_options(dnsp PRIVATE "LINKER:--no-undefined")
 install(TARGETS dnsp EXPORT LibDnspTargets
     LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
 )
-install(FILES "${PROJECT_SOURCE_DIR}/include/libdnsp/dnsp.h"
+install(FILES
+    "${PROJECT_SOURCE_DIR}/include/libdnsp/dnsp.h"
+    "${PROJECT_SOURCE_DIR}/include/libdnsp/error.h"
+    "${PROJECT_SOURCE_DIR}/include/libdnsp/types.h"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/libdnsp"
 )
 
