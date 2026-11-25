@@ -13,3 +13,9 @@ add_executable(dnsp_test_local local.cpp)
 target_compile_features(dnsp_test_local PRIVATE cxx_std_17)
 target_link_libraries(dnsp_test_local PRIVATE dnsp)
 add_test(NAME dnsp.local COMMAND dnsp_test_local)
+
+add_executable(dnsp_test_live live.cpp)
+target_compile_features(dnsp_test_live PRIVATE cxx_std_17)
+target_link_libraries(dnsp_test_live PRIVATE dnsp)
+# Deliberately not registered with CTest. Run manually with server + ccache.
+# Adding --write creates/removes only test-owned, uniquely named zones.
