@@ -105,4 +105,16 @@ void dnsp_compound_finish(dnsp_error *error,
 
 
 
+char *dnsp_name_zone(TALLOC_CTX *ctx, const char *name, dnsp_error *error);
+char *dnsp_name_target(TALLOC_CTX *ctx, const char *name, dnsp_error *error);
+char *dnsp_name_owner(TALLOC_CTX *ctx, const char *zone, const char *name,
+                      dnsp_error *error);
+char *dnsp_name_absolute(TALLOC_CTX *ctx, const char *zone, const char *owner,
+                         dnsp_error *error);
+bool dnsp_name_in_zone(const char *absolute, const char *zone);
+char *dnsp_reverse_name(TALLOC_CTX *ctx, const dnsp_record *record,
+                        dnsp_error *error);
+
+
+
 #endif /* LIBDNSP_PRIVATE_H */
