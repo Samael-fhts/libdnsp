@@ -190,3 +190,305 @@ nomem:
     dnsp_error_set(error, DNSP_ERROR_NO_MEMORY, 0, 0, "Cannot allocate record list");
     return NULL;
 }
+
+
+
+static void write_record(dnsp_client *client, const char *zone_name,
+                         const char *owner_name, const dnsp_record *add,
+                         const dnsp_record *remove, const uint32_t *new_ttl,
+                         dnsp_error *error)
+{
+    TALLOC_CTX *tmp;
+    char *zone, *owner;
+    struct DNS_RPC_RECORD_BUF add_buf, del_buf;
+    dnsp_record_view add_value;
+
+    if (!dnsp_error_begin(error)) {
+        return;
+    }
+    if (!client || (!add && !remove)) {
+        dnsp_error_set(error, DNSP_ERROR_INVALID_ARGUMENT, 0, 0, "Client and record are required");
+        return;
+    }
+    if ((add && !dnsp_record_writable(add, error)) || (remove && !dnsp_record_writable(remove, error))) {
+        return;
+    }
+
+    tmp = talloc_new(client->mem_ctx);
+    if (!tmp) {
+        dnsp_error_set(error, DNSP_ERROR_NO_MEMORY, 0, 0, "Cannot allocate write context");
+        return;
+    }
+
+    zone = dnsp_name_zone(tmp, zone_name, error);
+    if (!zone) {
+        goto done;
+    }
+    owner = dnsp_name_owner(tmp, zone, owner_name, error);
+    if (!owner) {
+        goto done;
+    }
+
+    if (add) {
+        add_value = add->value;
+        if (new_ttl) {
+            add_value.ttl_seconds = *new_ttl;
+        }
+        if (!dnsp_record_to_rpc(tmp, &add_value, &add_buf, error)) {
+            goto done;
+        }
+    }
+    if (remove && !dnsp_record_to_rpc(tmp, &remove->value, &del_buf, error)) {
+        goto done;
+    }
+
+    dnsp_rpc_update(client, tmp, zone, owner, add ? &add_buf : NULL, remove ? &del_buf : NULL, error);
+
+done:
+    talloc_free(tmp);
+}
+
+void dnsp_record_add(dnsp_client *client, const char *zone, const char *owner,
+                     const dnsp_record *record, dnsp_error *error)
+{
+    write_record(client, zone, owner, record, NULL, NULL, error);
+}
+
+void dnsp_record_delete(dnsp_client *client, const char *zone, const char *owner,
+                        const dnsp_record *record, dnsp_error *error)
+{
+    write_record(client, zone, owner, NULL, record, NULL, error);
+}
+
+void dnsp_record_update(dnsp_client *client, const char *zone, const char *owner,
+                        const dnsp_record *old_record, const dnsp_record *new_record,
+                        dnsp_error *error)
+{
+    if (!old_record || !new_record) {
+        if (dnsp_error_begin(error)) {
+            dnsp_error_set(error, DNSP_ERROR_INVALID_ARGUMENT, 0, 0, "Old and new records are required");
+        }
+        return;
+    }
+
+    write_record(client, zone, owner, new_record, old_record, NULL, error);
+}
+
+void dnsp_record_update_ttl(dnsp_client *client, const char *zone, const char *owner,
+                            const dnsp_record *record, uint32_t ttl_seconds, dnsp_error *error)
+{
+    write_record(client, zone, owner, record, record, &ttl_seconds, error);
+}
+
+
+
+dnsp_record_rename_result dnsp_record_rename(
+    dnsp_client *client,
+    const dnsp_record_rename_request *request,
+    dnsp_error *error)
+{
+    dnsp_record_rename_result result = {0};
+    dnsp_record_list *old = NULL;
+    TALLOC_CTX *tmp = NULL;
+    char *zone, *old_name, *new_name;
+    bool found = false;
+
+    if (!dnsp_error_begin(error)) {
+        return result;
+    }
+    if (!client || !request) {
+        goto invalid;
+    }
+    if (!dnsp_record_writable(request->record, error)) {
+        return result;
+    }
+
+    tmp = talloc_new(client->mem_ctx);
+    if (!tmp) {
+        goto nomem;
+    }
+
+    zone = dnsp_name_zone(tmp, request->zone_name, error);
+    if (!zone) {
+        goto done;
+    }
+    old_name = dnsp_name_owner(tmp, zone, request->old_owner_name, error);
+    if (!old_name) {
+        goto done;
+    }
+    new_name = dnsp_name_owner(tmp, zone, request->new_owner_name, error);
+    if (!new_name) {
+        goto done;
+    }
+    if (strcmp(old_name, new_name) == 0) {
+        goto invalid;
+    }
+
+    old = dnsp_records_list(client, zone, old_name, request->record->value.type, error);
+    if (!old) {
+        goto done;
+    }
+
+    for (size_t i = 0; i < old->count; ++i) {
+        if (dnsp_record_equal(&old->items[i], request->record)) {
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        dnsp_error_set(error, DNSP_ERROR_RECORD_NOT_FOUND, 0, 0, "The selected old record no longer exists");
+        goto done;
+    }
+
+    dnsp_record_add(client, zone, new_name, request->record, error);
+    dnsp_step_capture(&result.add_new, error);
+    if (result.add_new.state != DNSP_STEP_SUCCEEDED) {
+        goto done;
+    }
+
+    dnsp_record_delete(client, zone, old_name, request->record, error);
+    dnsp_step_capture(&result.delete_old, error);
+    dnsp_compound_finish(error, &result.add_new, &result.delete_old);
+    goto done;
+
+invalid:
+    dnsp_error_set(error, DNSP_ERROR_INVALID_ARGUMENT, 0, 0, "Rename requires a client, record and different owner names");
+    goto done;
+
+nomem:
+    dnsp_error_set(error, DNSP_ERROR_NO_MEMORY, 0, 0, "Cannot allocate rename context");
+
+done:
+    dnsp_record_list_free(old);
+    talloc_free(tmp);
+    return result;
+}
+
+
+
+dnsp_address_ptr_result dnsp_address_ptr_create(
+    dnsp_client *client,
+    const dnsp_address_ptr_request *request,
+    dnsp_error *error)
+{
+    dnsp_address_ptr_result result = {0};
+    TALLOC_CTX *tmp = NULL;
+    dnsp_zone *forward = NULL, *reverse = NULL;
+    dnsp_zone_list *zones = NULL;
+    dnsp_record *ptr = NULL;
+    dnsp_record_view ptr_view = {0};
+    char *zone, *owner, *target, *reverse_name, *reverse_zone = NULL, *reverse_owner;
+
+    if (!dnsp_error_begin(error)) {
+        return result;
+    }
+    if (!client || !request || !request->address_record) {
+        goto invalid;
+    }
+    if (request->address_record->value.type != DNSP_TYPE_A && request->address_record->value.type != DNSP_TYPE_AAAA) {
+        goto invalid;
+    }
+
+    tmp = talloc_new(client->mem_ctx);
+    if (!tmp) {
+        goto nomem;
+    }
+
+    zone = dnsp_name_zone(tmp, request->zone_name, error);
+    if (!zone) {
+        goto done;
+    }
+    owner = dnsp_name_owner(tmp, zone, request->owner_name, error);
+    if (!owner) {
+        goto done;
+    }
+    target = dnsp_name_absolute(tmp, zone, owner, error);
+    if (!target) {
+        goto done;
+    }
+    reverse_name = dnsp_reverse_name(tmp, request->address_record, error);
+    if (!reverse_name) {
+        goto done;
+    }
+
+    forward = dnsp_zone_query(client, zone, error);
+    if (!forward) {
+        goto done;
+    }
+
+    if (request->reverse_zone_name) {
+        reverse_zone = dnsp_name_zone(tmp, request->reverse_zone_name, error);
+        if (!reverse_zone) {
+            goto done;
+        }
+        if (!dnsp_name_in_zone(reverse_name, reverse_zone)) {
+            goto invalid;
+        }
+    } else {
+        zones = dnsp_zones_list(client, error);
+        if (!zones) {
+            goto done;
+        }
+
+        for (size_t i = 0; i < zones->count; ++i) {
+            const char *candidate = zones->items[i].name;
+
+            if (zones->items[i].is_reverse && dnsp_name_in_zone(reverse_name, candidate) &&
+                (!reverse_zone || strlen(candidate) > strlen(reverse_zone))) {
+                reverse_zone = (char *)candidate;
+            }
+        }
+
+        if (!reverse_zone) {
+            dnsp_error_set(error, DNSP_ERROR_ZONE_NOT_FOUND, 0, 0, "No existing reverse zone matches the IP address");
+            goto done;
+        }
+    }
+
+    reverse = dnsp_zone_query(client, reverse_zone, error);
+    if (!reverse) {
+        goto done;
+    }
+    if (!reverse->info.is_reverse) {
+        goto invalid;
+    }
+
+    reverse_owner = dnsp_name_owner(tmp, reverse_zone, reverse_name, error);
+    if (!reverse_owner) {
+        goto done;
+    }
+
+    ptr_view.type = DNSP_TYPE_PTR;
+    ptr_view.ttl_seconds = request->address_record->value.ttl_seconds;
+    ptr_view.data.ptr.target = target;
+    ptr = dnsp_record_create(&ptr_view, error);
+    if (!ptr) {
+        goto done;
+    }
+
+    dnsp_record_add(client, zone, owner, request->address_record, error);
+    dnsp_step_capture(&result.address, error);
+    if (result.address.state != DNSP_STEP_SUCCEEDED) {
+        goto done;
+    }
+
+    dnsp_record_add(client, reverse_zone, reverse_owner, ptr, error);
+    dnsp_step_capture(&result.ptr, error);
+    dnsp_compound_finish(error, &result.address, &result.ptr);
+    goto done;
+
+invalid:
+    dnsp_error_set(error, DNSP_ERROR_INVALID_ARGUMENT, 0, 0, "Invalid A/AAAA plus PTR request or reverse zone");
+    goto done;
+
+nomem:
+    dnsp_error_set(error, DNSP_ERROR_NO_MEMORY, 0, 0, "Cannot allocate PTR context");
+
+done:
+    dnsp_record_free(ptr);
+    dnsp_zone_free(forward);
+    dnsp_zone_free(reverse);
+    dnsp_zone_list_free(zones);
+    talloc_free(tmp);
+    return result;
+}
