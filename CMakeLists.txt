@@ -11,6 +11,7 @@ include(GNUInstallDirs)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 option(DNSP_BUILD_LIBRARY "Build the library with the Samba 4.22 SDK" ON)
+option(DNSP_BUILD_TESTS "Build local and opt-in live C/C++ tests" OFF)
 
 # Normal builds use the checked-in generated sources. Regeneration is explicit.
 find_package(PIDL QUIET)
@@ -29,4 +30,13 @@ endif()
 
 if(DNSP_BUILD_LIBRARY)
     add_subdirectory(src)
+endif()
+
+if(DNSP_BUILD_TESTS)
+    if(NOT DNSP_BUILD_LIBRARY)
+        message(FATAL_ERROR "DNSP_BUILD_TESTS requires DNSP_BUILD_LIBRARY")
+    endif()
+    enable_language(CXX)
+    enable_testing()
+    add_subdirectory(tests)
 endif()
