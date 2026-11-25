@@ -10,6 +10,8 @@
  * contract are declared in <libdnsp/dnsp.h>. Neither API nor ABI is stable.
  */
 
+
+
 /* Fixed-width code fields do not depend on a compiler's enum size.
  * These are library codes, not aliases for NTSTATUS or WERROR.
  */
@@ -41,7 +43,8 @@ enum {
     DNSP_ERROR_SOURCE_NONE = 0,
     DNSP_ERROR_SOURCE_NTSTATUS = 1,
     DNSP_ERROR_SOURCE_WERROR = 2,
-    DNSP_ERROR_SOURCE_SYSTEM = 3
+    DNSP_ERROR_SOURCE_SYSTEM = 3,
+    DNSP_ERROR_SOURCE_KRB5 = 4
 };
 
 #define DNSP_ERROR_MESSAGE_CAPACITY 512
@@ -52,16 +55,21 @@ enum {
  */
 typedef struct dnsp_error {
     dnsp_status code;
+
     /* NONE: library validation/no native code; NTSTATUS: Samba/RPC status;
-     * WERROR: DNS operation status; SYSTEM: an actual errno value.
+     * WERROR: DNS operation status; SYSTEM: an actual errno value;
+     * KRB5: a Kerberos error (signed 32-bit code stored as its uint32_t bits).
      * native_code is the original code in that source's numbering system,
      * for diagnostics only, not a replacement for the library's code field.
      */
     dnsp_error_source source;
     uint32_t native_code;
+
     /* Always NUL-terminated; may be truncated. Never parse to obtain a code. */
     char message[DNSP_ERROR_MESSAGE_CAPACITY];
 } dnsp_error;
+
+
 
 typedef uint32_t dnsp_step_state;
 /* These values describe a step's STATE, not which action the step performs.

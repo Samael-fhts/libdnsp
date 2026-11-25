@@ -3,14 +3,17 @@
 #define LIBDNSP_PRIVATE_H
 
 #include <libdnsp/dnsp.h>
+#include <stdbool.h>
+#include <stdint.h>
 
 /* Allocation details stay private; public callers never use talloc_free. */
 #include <talloc.h>
+#include <gen_ndr/ndr_dnsserver_c.h>
 
 /* Shared opaque-object layouts, used only by library implementation modules.
  * Only pointers to Samba objects are needed here; include their SDK headers
- * in .c files that call Samba functions. No generated NDR headers are needed
- * by this common private header, and this file is never installed.
+ * in .c files that call Samba functions. Generated RPC types are used by
+ * the shared helper declarations. This file is never installed.
  */
 struct tevent_context;
 struct loadparm_context;
@@ -85,5 +88,21 @@ struct dnsp_record_list {
     size_t count;
     struct dnsp_record *items;
 };
+
+
+/* Shared implementation interfaces. Never part of the installed API. */
+bool dnsp_error_begin(dnsp_error *error);
+void dnsp_error_set(dnsp_error *error, dnsp_status code,
+                    dnsp_error_source source, uint32_t native_code,
+                    const char *format, ...)
+    __attribute__((format(printf, 5, 6)));
+bool dnsp_rpc_status(NTSTATUS status, WERROR result, bool write,
+                     dnsp_error *error);
+void dnsp_step_capture(dnsp_step_result *step, const dnsp_error *error);
+void dnsp_compound_finish(dnsp_error *error,
+                          const dnsp_step_result *first,
+                          const dnsp_step_result *second);
+
+
 
 #endif /* LIBDNSP_PRIVATE_H */

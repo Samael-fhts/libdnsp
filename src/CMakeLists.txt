@@ -8,10 +8,13 @@ pkg_check_modules(SAMBA REQUIRED IMPORTED_TARGET
     dcerpc
     samba-credentials
     samba-hostconfig
+    samba-util
     tevent
     talloc
 )
 
+find_library(DNSP_SAMBA_ERRORS_LIBRARY NAMES samba-errors
+    HINTS ${SAMBA_LIBRARY_DIRS} REQUIRED)
 # ALT Samba provides the handwritten DNSSERVER helpers in this private library.
 # Its ABI is tied to the installed Samba build, not to our public API.
 find_library(DNSP_NDR_SAMBA_LIBRARY
@@ -55,6 +58,7 @@ target_include_directories(dnsp
 target_link_libraries(dnsp PRIVATE
     PkgConfig::SAMBA
     "${DNSP_NDR_SAMBA_LIBRARY}"
+    "${DNSP_SAMBA_ERRORS_LIBRARY}"
 )
 target_link_options(dnsp PRIVATE "LINKER:--no-undefined")
 
