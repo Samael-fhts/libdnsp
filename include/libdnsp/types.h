@@ -17,12 +17,16 @@
  * a standalone object or a result, not from the client connection.
  */
 
+
+
 typedef struct dnsp_client dnsp_client;
 typedef struct dnsp_record dnsp_record;
 typedef struct dnsp_zone dnsp_zone;
 typedef struct dnsp_zone_list dnsp_zone_list;
 typedef struct dnsp_node_list dnsp_node_list;
 typedef struct dnsp_record_list dnsp_record_list;
+
+
 
 /* Connection and authentication. */
 
@@ -45,6 +49,7 @@ typedef struct dnsp_kerberos_auth {
 typedef struct dnsp_ntlm_auth {
     const char *username;
     const char *domain;
+
     /* Secret input: must not be included in diagnostics or logs. */
     const char *password;
 } dnsp_ntlm_auth;
@@ -52,17 +57,22 @@ typedef struct dnsp_ntlm_auth {
 /** Connect/open input. No implicit Kerberos-to-NTLM fallback. */
 typedef struct dnsp_client_options {
     const char *server;
+
     dnsp_auth_type auth_type;
     union {
         dnsp_kerberos_auth kerberos;
         dnsp_ntlm_auth ntlm;
     } auth;
-    /* Milliseconds; zero selects a finite library default, still to be set.
-     * Exact timeout coverage of connect/RPC/compound calls is not fixed yet.
+
+    /* Milliseconds; zero selects 30000. Connect uses an event-loop deadline;
+     * blocking DNS/GSS library work can delay observing it. request_timeout_ms
+     * applies per RPC, not to the total duration of a compound operation.
      */
     uint32_t connect_timeout_ms;
     uint32_t request_timeout_ms;
 } dnsp_client_options;
+
+
 
 /* Zones and DNS-tree navigation. */
 
@@ -102,9 +112,11 @@ typedef struct dnsp_zone_info {
     dnsp_zone_type type;
     dnsp_zone_scope scope;
     dnsp_zone_update_mode update_mode;
+
     /* Actual partition FQDN and zone DN; NULL when not available. */
     const char *directory_partition;
     const char *directory_dn;
+
     uint8_t is_reverse;
     uint8_t is_ds_integrated;
     uint8_t is_read_only;
@@ -117,12 +129,15 @@ typedef struct dnsp_zone_info {
  * UNKNOWN (zero) scope/update mode selects the respective creation default.
  * Explicit creation scopes are DOMAIN/FOREST; CUSTOM is read-only metadata.
  * Direction follows the zone name (including in-addr.arpa/ip6.arpa).
+ * DNS names use ASCII presentation; encode international names as IDNA A-labels.
  */
 typedef struct dnsp_zone_create_options {
     const char *name;
     dnsp_zone_scope scope;
     dnsp_zone_update_mode update_mode;
 } dnsp_zone_create_options;
+
+
 
 /** A child-name view owned by a node-list result.
  * A tree node can have children without having records of its own.
@@ -131,9 +146,12 @@ typedef struct dnsp_zone_create_options {
  */
 typedef struct dnsp_node_info {
     const char *name;
+
     uint8_t has_records;
     uint8_t has_children;
 } dnsp_node_info;
+
+
 
 /* Resource record values. */
 
@@ -157,7 +175,7 @@ typedef struct dnsp_ip_data {
     const char *address;
 } dnsp_ip_data;
 
-/** Shared by CNAME, PTR and read-only NS.
+/** Shared by CNAME, PTR and NS (NS server writes are currently stubbed).
  * Target is absolute, with or without a trailing dot; never zone-expanded.
  */
 typedef struct dnsp_name_data {
@@ -166,6 +184,7 @@ typedef struct dnsp_name_data {
 
 typedef struct dnsp_mx_data {
     uint16_t preference;
+
     const char *exchange;
 } dnsp_mx_data;
 
@@ -173,12 +192,14 @@ typedef struct dnsp_srv_data {
     uint16_t priority;
     uint16_t weight;
     uint16_t port;
+
     const char *target;
 } dnsp_srv_data;
 
 /** One TXT character-string; length is in bytes, not Unicode characters.
- * Data is length-delimited, not necessarily NUL-terminated. Wire/SDK limits
- * and supported text contents will be validated by the conversion layer.
+ * Data is length-delimited, not necessarily NUL-terminated. Each part is at
+ * most 255 bytes; 1..255 parts per RR. Embedded NUL is rejected because the
+ * Samba conversion path represents each part as a C string.
  */
 typedef struct dnsp_txt_string {
     const char *data;
@@ -191,12 +212,13 @@ typedef struct dnsp_txt_data {
     const dnsp_txt_string *strings;
 } dnsp_txt_data;
 
-/** Read-only SOA data. All timer/TTL fields are in seconds.
+/** SOA data; server writes are currently stubbed. Timers/TTL are in seconds.
  * Administrator is a DNS mailbox name, not a literal user@example.org address.
  */
 typedef struct dnsp_soa_data {
     const char *primary_server;
     const char *administrator;
+
     uint32_t serial;
     uint32_t refresh_seconds;
     uint32_t retry_seconds;
@@ -216,21 +238,26 @@ typedef union dnsp_record_data {
     dnsp_soa_data soa;
 } dnsp_record_data;
 
-/** Complete RR description; type selects the union member.
+/** Complete non-owning RR view; type selects the union member.
  * Owner/zone are supplied separately to server operations. MX/SRV/SOA names
  * are absolute, just like dnsp_name_data.target. ttl_seconds is the RR TTL,
  * distinct from SOA's minimum_ttl_seconds.
  *
- * Create/set deep-copy strings and arrays. Get returns a shallow read-only
- * view, valid until its owner is freed or successfully set to another value.
+ * As create/set input, the view borrows caller-supplied strings and arrays;
+ * the record deep-copies them. As get output, it borrows read-only data from
+ * the source record, valid until its owner is freed or successfully replaced.
  * A failed set preserves the old value and its views; self-view set is allowed.
- * Copying this struct alone does not copy pointed-to data.
+ * Copying this struct alone does not copy pointed-to data. The view itself
+ * has no allocation/free function and does not extend the owner's lifetime.
  */
-typedef struct dnsp_record_spec {
+typedef struct dnsp_record_view {
     dnsp_record_type type;
     uint32_t ttl_seconds;
+
     dnsp_record_data data;
-} dnsp_record_spec;
+} dnsp_record_view;
+
+
 
 /* Compound requests and their named write-step results. */
 
@@ -251,6 +278,8 @@ typedef struct dnsp_address_ptr_result {
     dnsp_step_result ptr;     /**< Create the corresponding PTR record. */
 } dnsp_address_ptr_result;
 
+
+
 /** Rename ONE RR in one zone, not other RRs or a subtree. No PTR rewrite. */
 typedef struct dnsp_record_rename_request {
     const char *zone_name;
@@ -263,6 +292,8 @@ typedef struct dnsp_record_rename_result {
     dnsp_step_result add_new;    /**< Add the RR under its new owner name. */
     dnsp_step_result delete_old; /**< Delete the RR under its old owner name. */
 } dnsp_record_rename_result;
+
+
 
 /** Zone creation and configuration may be separate RPC writes. */
 typedef struct dnsp_zone_create_result {

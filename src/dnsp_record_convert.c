@@ -1,4 +1,321 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "dnsp_private.h"
 
-/* TODO: convert API record values to/from Samba structures, not wire encoding. */
+#include <arpa/inet.h>
+#include <string.h>
+
+static bool copy_value(TALLOC_CTX *ctx, const dnsp_record_view *src,
+                       dnsp_record_view *dst, dnsp_error *error)
+{
+    char address[INET6_ADDRSTRLEN];
+    unsigned char bytes[16];
+    const char *text;
+
+    memset(dst, 0, sizeof(*dst));
+    if (!src) {
+        goto invalid;
+    }
+
+    dst->type = src->type;
+    dst->ttl_seconds = src->ttl_seconds;
+
+    switch (src->type) {
+    case DNSP_TYPE_A:
+    case DNSP_TYPE_AAAA: {
+        int family = src->type == DNSP_TYPE_A ? AF_INET : AF_INET6;
+
+        text = src->type == DNSP_TYPE_A ? src->data.a.address : src->data.aaaa.address;
+        if (!text || inet_pton(family, text, bytes) != 1 || !inet_ntop(family, bytes, address, sizeof(address))) {
+            goto invalid;
+        }
+
+        dst->data.a.address = talloc_strdup(ctx, address);
+        if (!dst->data.a.address) {
+            goto nomem;
+        }
+        break;
+    }
+    case DNSP_TYPE_CNAME:
+    case DNSP_TYPE_PTR:
+    case DNSP_TYPE_NS:
+        dst->data.cname.target = dnsp_name_target(ctx, src->data.cname.target, error);
+        if (!dst->data.cname.target) {
+            return false;
+        }
+        break;
+    case DNSP_TYPE_MX:
+        dst->data.mx.preference = src->data.mx.preference;
+        dst->data.mx.exchange = dnsp_name_target(ctx, src->data.mx.exchange, error);
+        if (!dst->data.mx.exchange) {
+            return false;
+        }
+        break;
+    case DNSP_TYPE_SRV:
+        dst->data.srv = src->data.srv;
+        dst->data.srv.target = dnsp_name_target(ctx, src->data.srv.target, error);
+        if (!dst->data.srv.target) {
+            return false;
+        }
+        break;
+    case DNSP_TYPE_TXT: {
+        dnsp_txt_string *parts;
+
+        if (src->data.txt.count == 0 || src->data.txt.count > 255 || !src->data.txt.strings) {
+            goto invalid;
+        }
+
+        parts = talloc_zero_array(ctx, dnsp_txt_string, src->data.txt.count);
+        if (!parts) {
+            goto nomem;
+        }
+
+        dst->data.txt.count = src->data.txt.count;
+        dst->data.txt.strings = parts;
+
+        for (size_t i = 0; i < src->data.txt.count; ++i) {
+            const dnsp_txt_string *p = &src->data.txt.strings[i];
+
+            if (p->length > 255 || (p->length && (!p->data || memchr(p->data, 0, p->length)))) {
+                goto invalid;
+            }
+
+            parts[i].length = p->length;
+            parts[i].data = p->length ? talloc_strndup(ctx, p->data, p->length) : talloc_strdup(ctx, "");
+            if (!parts[i].data) {
+                goto nomem;
+            }
+        }
+        break;
+    }
+    case DNSP_TYPE_SOA:
+        dst->data.soa = src->data.soa;
+        dst->data.soa.primary_server = dnsp_name_target(ctx, src->data.soa.primary_server, error);
+        if (!dst->data.soa.primary_server) {
+            return false;
+        }
+        dst->data.soa.administrator = dnsp_name_target(ctx, src->data.soa.administrator, error);
+        if (!dst->data.soa.administrator) {
+            return false;
+        }
+        break;
+    default:
+        dnsp_error_set(error, DNSP_ERROR_NOT_SUPPORTED, 0, 0, "Unsupported RR type: %u", (unsigned)src->type);
+        return false;
+    }
+
+    return true;
+
+invalid:
+    dnsp_error_set(error, DNSP_ERROR_INVALID_ARGUMENT, 0, 0, "Invalid resource-record data");
+    return false;
+
+nomem:
+    dnsp_error_set(error, DNSP_ERROR_NO_MEMORY, 0, 0, "Cannot copy resource-record data");
+    return false;
+}
+
+bool dnsp_record_assign(dnsp_record *record, const dnsp_record_view *view, dnsp_error *error)
+{
+    dnsp_record_view copied;
+    TALLOC_CTX *ctx = talloc_new(record->mem_ctx);
+
+    if (!ctx) {
+        dnsp_error_set(error, DNSP_ERROR_NO_MEMORY, 0, 0, "Cannot allocate record storage");
+        return false;
+    }
+    if (!copy_value(ctx, view, &copied, error)) {
+        talloc_free(ctx);
+        return false;
+    }
+
+    talloc_free(record->value_ctx);
+    record->value_ctx = ctx;
+    record->value = copied;
+    return true;
+}
+
+
+
+static struct DNS_RPC_NAME rpc_name(const char *text)
+{
+    struct DNS_RPC_NAME name = {0};
+
+    name.str = text;
+    name.len = (uint8_t)strlen(text);
+    return name;
+}
+
+bool dnsp_record_to_rpc(TALLOC_CTX *ctx, const dnsp_record_view *view,
+                        struct DNS_RPC_RECORD_BUF *out, dnsp_error *error)
+{
+    struct DNS_RPC_RECORD *r = &out->rec;
+
+    memset(out, 0, sizeof(*out));
+    r->wType = (enum dns_record_type)view->type;
+    r->dwTtlSeconds = view->ttl_seconds;
+
+    switch (view->type) {
+    case DNSP_TYPE_A:
+        r->data.ipv4 = view->data.a.address;
+        break;
+    case DNSP_TYPE_AAAA:
+        r->data.ipv6 = view->data.aaaa.address;
+        break;
+    case DNSP_TYPE_CNAME:
+    case DNSP_TYPE_NS:
+        r->data.name = rpc_name(view->data.cname.target);
+        break;
+    case DNSP_TYPE_PTR:
+        r->data.ptr = rpc_name(view->data.ptr.target);
+        break;
+    case DNSP_TYPE_MX:
+        r->data.mx.wPreference = view->data.mx.preference;
+        r->data.mx.nameExchange = rpc_name(view->data.mx.exchange);
+        break;
+    case DNSP_TYPE_SRV:
+        r->data.srv.wPriority = view->data.srv.priority;
+        r->data.srv.wWeight = view->data.srv.weight;
+        r->data.srv.wPort = view->data.srv.port;
+        r->data.srv.nameTarget = rpc_name(view->data.srv.target);
+        break;
+    case DNSP_TYPE_TXT:
+        r->data.txt.count = (uint8_t)view->data.txt.count;
+        r->data.txt.str = talloc_zero_array(ctx, struct DNS_RPC_NAME, view->data.txt.count);
+        if (!r->data.txt.str) {
+            dnsp_error_set(error, DNSP_ERROR_NO_MEMORY, 0, 0, "Cannot allocate RPC TXT strings");
+            return false;
+        }
+        for (size_t i = 0; i < view->data.txt.count; ++i) {
+            r->data.txt.str[i] = rpc_name(view->data.txt.strings[i].data);
+        }
+        break;
+    case DNSP_TYPE_SOA:
+        r->data.soa.dwSerialNo = view->data.soa.serial;
+        r->data.soa.dwRefresh = view->data.soa.refresh_seconds;
+        r->data.soa.dwRetry = view->data.soa.retry_seconds;
+        r->data.soa.dwExpire = view->data.soa.expire_seconds;
+        r->data.soa.dwMinimumTtl = view->data.soa.minimum_ttl_seconds;
+        r->data.soa.NamePrimaryServer = rpc_name(view->data.soa.primary_server);
+        r->data.soa.ZoneAdministratorEmail = rpc_name(view->data.soa.administrator);
+        break;
+    default:
+        dnsp_error_set(error, DNSP_ERROR_NOT_SUPPORTED, 0, 0, "Unsupported RPC RR type");
+        return false;
+    }
+
+    return true;
+}
+
+bool dnsp_record_from_rpc(dnsp_record *record, const struct DNS_RPC_RECORD *in, dnsp_error *error)
+{
+    dnsp_record_view view = {0};
+    dnsp_txt_string strings[255];
+
+    view.type = (dnsp_record_type)in->wType;
+    view.ttl_seconds = in->dwTtlSeconds;
+
+    switch (in->wType) {
+    case DNS_TYPE_A:
+        view.data.a.address = in->data.ipv4;
+        break;
+    case DNS_TYPE_AAAA:
+        view.data.aaaa.address = in->data.ipv6;
+        break;
+    case DNS_TYPE_CNAME:
+    case DNS_TYPE_NS:
+        view.data.cname.target = in->data.name.str;
+        break;
+    case DNS_TYPE_PTR:
+        view.data.ptr.target = in->data.ptr.str;
+        break;
+    case DNS_TYPE_MX:
+        view.data.mx.preference = in->data.mx.wPreference;
+        view.data.mx.exchange = in->data.mx.nameExchange.str;
+        break;
+    case DNS_TYPE_SRV:
+        view.data.srv.priority = in->data.srv.wPriority;
+        view.data.srv.weight = in->data.srv.wWeight;
+        view.data.srv.port = in->data.srv.wPort;
+        view.data.srv.target = in->data.srv.nameTarget.str;
+        break;
+    case DNS_TYPE_TXT:
+        if (in->data.txt.count && !in->data.txt.str) {
+            goto malformed;
+        }
+
+        view.data.txt.count = in->data.txt.count;
+        view.data.txt.strings = strings;
+        for (size_t i = 0; i < in->data.txt.count; ++i) {
+            strings[i].data = in->data.txt.str[i].str;
+            strings[i].length = in->data.txt.str[i].len;
+            if (!strings[i].data || strlen(strings[i].data) != strings[i].length) {
+                goto malformed;
+            }
+        }
+        break;
+    case DNS_TYPE_SOA:
+        view.data.soa.primary_server = in->data.soa.NamePrimaryServer.str;
+        view.data.soa.administrator = in->data.soa.ZoneAdministratorEmail.str;
+        view.data.soa.serial = in->data.soa.dwSerialNo;
+        view.data.soa.refresh_seconds = in->data.soa.dwRefresh;
+        view.data.soa.retry_seconds = in->data.soa.dwRetry;
+        view.data.soa.expire_seconds = in->data.soa.dwExpire;
+        view.data.soa.minimum_ttl_seconds = in->data.soa.dwMinimumTtl;
+        break;
+    default:
+        dnsp_error_set(error, DNSP_ERROR_NOT_SUPPORTED, 0, 0, "Server returned unsupported RR type: %u", (unsigned)in->wType);
+        return false;
+    }
+
+    if (dnsp_record_assign(record, &view, error)) {
+        return true;
+    }
+    if (error->code != DNSP_ERROR_INVALID_ARGUMENT) {
+        return false;
+    }
+
+malformed:
+    dnsp_error_set(error, DNSP_ERROR_INVALID_RESPONSE, 0, 0, "Server returned invalid resource-record data");
+    return false;
+}
+
+
+
+bool dnsp_record_equal(const dnsp_record *a, const dnsp_record *b)
+{
+    const dnsp_record_data *x = &a->value.data, *y = &b->value.data;
+
+    if (a->value.type != b->value.type) {
+        return false;
+    }
+
+    switch (a->value.type) {
+    case DNSP_TYPE_A:
+    case DNSP_TYPE_AAAA:
+        return strcmp(x->a.address, y->a.address) == 0;
+    case DNSP_TYPE_CNAME:
+    case DNSP_TYPE_PTR:
+    case DNSP_TYPE_NS:
+        return strcmp(x->cname.target, y->cname.target) == 0;
+    case DNSP_TYPE_MX:
+        return x->mx.preference == y->mx.preference && strcmp(x->mx.exchange, y->mx.exchange) == 0;
+    case DNSP_TYPE_SRV:
+        return x->srv.priority == y->srv.priority && x->srv.weight == y->srv.weight &&
+            x->srv.port == y->srv.port && strcmp(x->srv.target, y->srv.target) == 0;
+    case DNSP_TYPE_TXT:
+        if (x->txt.count != y->txt.count) {
+            return false;
+        }
+
+        for (size_t i = 0; i < x->txt.count; ++i) {
+            if (x->txt.strings[i].length != y->txt.strings[i].length ||
+                memcmp(x->txt.strings[i].data, y->txt.strings[i].data, x->txt.strings[i].length) != 0) {
+                return false;
+            }
+        }
+
+        return true;
+    default:
+        return false; /* SOA is read-only, never used to select a write. */
+    }
+}

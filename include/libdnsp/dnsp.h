@@ -6,7 +6,7 @@
  * @file
  * Public functions of the draft libdnsp C API, usable from C11 and C++.
  * Public data descriptions live in types.h, diagnostics in error.h.
- * Functions are declarations only: implementation and stable ABI are pending.
+ * The API/ABI is preliminary. See individual functions for ownership rules.
  *
  * Ownership: clients own connections; standalone records and query results
  * own their data independently of clients. Views borrow strings/arrays from
@@ -22,7 +22,7 @@
  *   describes the category. Status is not duplicated as a function return.
  * - Objects, borrowed pointers and value descriptions are returned directly.
  *   An owning-pointer return is non-NULL on success, including for empty lists.
- *   On failure, object/borrowed-pointer returns are NULL and view returns are
+ *   On failure, object/borrowed-pointer returns are NULL and output views are
  *   zero-initialized. A view's strings/arrays still belong to its source owner;
  *   returning a structure by value does not deep-copy that data.
  * - Functions with no data result return void; inspect error->code afterwards.
@@ -47,6 +47,8 @@
 extern "C" {
 #endif
 
+
+
 /* Diagnostics. */
 
 /** Return a symbolic status name, or "DNSP_ERROR_UNKNOWN" for an unknown code.
@@ -55,14 +57,18 @@ extern "C" {
  */
 const char *dnsp_status_name(dnsp_status status);
 
+
+
 /* Connection. */
 
 /** Authenticate and open the DNS RPC connection to options->server.
  * Inputs are borrowed until return; any retained data is copied. The selected
  * auth union member must match auth_type; Kerberos requires ccache_name.
+ * Missing/empty/expired caches are rejected; anonymous RPC is never accepted.
  * Returns a new owned client on success, or NULL with an error on failure.
- * One active call per client, with no concurrent close; explicit cancellation
- * is not provided. Different clients do not share mutable result storage.
+ * Create/use/close each client on the same thread. One active call per client,
+ * with no concurrent close; explicit cancellation is not provided.
+ * Different clients do not share mutable result storage.
  * No automatic reconnect/replay of writes is promised. After a transport error
  * the caller may close/reopen; a principal change always requires a new client.
  */
@@ -75,6 +81,8 @@ dnsp_client *dnsp_client_open(const dnsp_client_options *options,
  * Does not invalidate independent results or roll back writes. NULL is allowed.
  */
 void dnsp_client_close(dnsp_client *client);
+
+
 
 /* Zones. Returned snapshots survive subsequent calls and client close.
  * Their views expire only when the owning snapshot/list is freed.
@@ -119,15 +127,18 @@ void dnsp_zone_free(dnsp_zone *zone);
  * reports partial success. There is no automatic deletion/rollback.
  */
 dnsp_zone_create_result dnsp_zone_create(dnsp_client *client,
-                                          const dnsp_zone_create_options *options,
-                                          dnsp_error *error);
+                                         const dnsp_zone_create_options *options,
+                                         dnsp_error *error);
 
 /** Delete the named AD zone AND its contents. No implicit confirmation dialog.
  * Existing local snapshots remain valid but may no longer match the server.
+ * Non-AD-integrated zones (including the root-hints cache) are not supported.
  */
 void dnsp_zone_delete(dnsp_client *client,
                       const char *zone_name,
                       dnsp_error *error);
+
+
 
 /* DNS-tree navigation.
  * Parent/owner names accept relative names, in-zone absolute names with or
@@ -140,9 +151,9 @@ void dnsp_zone_delete(dnsp_client *client,
  * A valid leaf gives an empty list; an absent parent gives NODE_NOT_FOUND.
  */
 dnsp_node_list *dnsp_nodes_list(dnsp_client *client,
-                                 const char *zone_name,
-                                 const char *parent_name,
-                                 dnsp_error *error);
+                                const char *zone_name,
+                                const char *parent_name,
+                                dnsp_error *error);
 
 /** Number of child names; returns zero for NULL. */
 size_t dnsp_node_list_count(const dnsp_node_list *nodes);
@@ -157,35 +168,43 @@ dnsp_node_info dnsp_node_list_get(const dnsp_node_list *nodes,
 /** Release a child-name list and its borrowed strings; NULL is allowed. */
 void dnsp_node_list_free(dnsp_node_list *nodes);
 
+
+
 /* Local RR objects: no RPC in create/set/get/free. */
 
-/** Validate/deep-copy a spec into a new standalone owned record. No RPC.
+/** Validate/deep-copy a view into a new standalone owned record. No RPC.
  * Allows all nine readable types; representing NS/SOA locally is not a write.
  */
-dnsp_record *dnsp_record_create(const dnsp_record_spec *spec, dnsp_error *error);
+dnsp_record *dnsp_record_create(const dnsp_record_view *view, dnsp_error *error);
 
 /** Replace the full local value of a standalone mutable record. No RPC.
  * Deep-copies before releasing old storage; input may be this record's view.
  * Does not accept list-owned records, which are exposed as const.
  */
 void dnsp_record_set(dnsp_record *record,
-                     const dnsp_record_spec *spec,
+                     const dnsp_record_view *view,
                      dnsp_error *error);
 
-/** Return a complete shallow view of a standalone or list-owned record. No RPC.
- * The returned value may be on the stack; strings/arrays still belong to record.
+/** Fill a complete shallow view of a standalone or list-owned record. No RPC.
+ * out_view is required and cleared on failure. It may be on the stack;
+ * strings/arrays still belong to record. Passing the view by pointer avoids
+ * an aggregate containing a union in the function's return ABI.
  */
-dnsp_record_spec dnsp_record_get(const dnsp_record *record, dnsp_error *error);
+void dnsp_record_get(const dnsp_record *record,
+                     dnsp_record_view *out_view,
+                     dnsp_error *error);
 
 /** Free only a standalone record, never a borrowed list entry. NULL allowed. */
 void dnsp_record_free(dnsp_record *record);
+
+
 
 /* Server RR operations.
  * Owner-name rules are the same as in tree navigation. An absolute out-of-zone
  * owner must not redirect a write to another zone. RR targets are absolute,
  * never zone-expanded. Writes support A/AAAA/CNAME/MX/PTR/SRV/TXT only;
- * NS/SOA writes (including TTL and rename) set error->code to NOT_SUPPORTED
- * before sending any write request.
+ * NS/SOA server editing is reserved but currently stubbed: writes (including
+ * TTL and rename) set error->code to NOT_SUPPORTED before sending any request.
  */
 
 /** Read one owner's records, filtered by one type or DNSP_TYPE_ALL.
@@ -195,10 +214,10 @@ void dnsp_record_free(dnsp_record *record);
  * as NOT_SUPPORTED, never silently omitted from an ALL result.
  */
 dnsp_record_list *dnsp_records_list(dnsp_client *client,
-                                     const char *zone_name,
-                                     const char *owner_name,
-                                     dnsp_record_type type,
-                                     dnsp_error *error);
+                                    const char *zone_name,
+                                    const char *owner_name,
+                                    dnsp_record_type type,
+                                    dnsp_error *error);
 
 /** Number of RRs in a result; returns zero for NULL. */
 size_t dnsp_record_list_count(const dnsp_record_list *records);
@@ -225,6 +244,8 @@ void dnsp_record_add(dnsp_client *client,
  * Sends both values to the server; does not implement a separate delete/add
  * sequence or mutate either local value. Old data identifies the RR, not a
  * version token: this is no guarantee against concurrent edits or TTL changes.
+ * NS/SOA editing uses this same function, but its implementation is pending:
+ * it currently returns NOT_SUPPORTED without RPC or changes to local records.
  */
 void dnsp_record_update(dnsp_client *client,
                         const char *zone_name,
@@ -253,6 +274,8 @@ void dnsp_record_update_ttl(dnsp_client *client,
                             uint32_t ttl_seconds,
                             dnsp_error *error);
 
+
+
 /* Compound writes, with named per-step results. */
 
 /** Add at the new owner, then delete at the old owner; return the step report.
@@ -275,6 +298,8 @@ dnsp_address_ptr_result dnsp_address_ptr_create(
     dnsp_client *client,
     const dnsp_address_ptr_request *request,
     dnsp_error *error);
+
+
 
 #ifdef __cplusplus
 }

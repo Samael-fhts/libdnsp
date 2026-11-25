@@ -10,15 +10,15 @@
 #include <talloc.h>
 #include <gen_ndr/ndr_dnsserver_c.h>
 
-/* Shared opaque-object layouts, used only by library implementation modules.
- * Only pointers to Samba objects are needed here; include their SDK headers
- * in .c files that call Samba functions. Generated RPC types are used by
- * the shared helper declarations. This file is never installed.
+/* Shared opaque-object layouts and implementation interfaces. Generated RPC
+ * types are private dependencies; this header is never installed.
  */
 struct tevent_context;
 struct loadparm_context;
 struct cli_credentials;
 struct dcerpc_pipe;
+
+
 
 /* Operations: open/authenticate, execute synchronous RPC, close.
  * One active call per client. A principal change requires a new client.
@@ -26,15 +26,20 @@ struct dcerpc_pipe;
  */
 struct dnsp_client {
     TALLOC_CTX *mem_ctx;
+
     struct tevent_context *event_ctx;
     struct loadparm_context *loadparm;
     struct cli_credentials *credentials;
     struct dcerpc_pipe *pipe;
+
     char *server;
     dnsp_auth_type auth_type;
+
     uint32_t connect_timeout_ms;
     uint32_t request_timeout_ms;
 };
+
+
 
 /* Operations: create, deep-copy/set, view/get, free; convert to/from NDR;
  * use as old/new RR values for DNS reads/writes and compound operations.
@@ -46,8 +51,13 @@ struct dnsp_client {
  */
 struct dnsp_record {
     TALLOC_CTX *mem_ctx;
-    dnsp_record_spec value;
+    TALLOC_CTX *value_ctx;
+    bool standalone;
+
+    dnsp_record_view value;
 };
+
+
 
 /* Each returned resource has an independent root, never a client-owned root.
  * Subsequent calls and client close do not invalidate these snapshots.
@@ -57,37 +67,48 @@ struct dnsp_record {
 /* Operations: query zone properties, get a dnsp_zone_info view, free. */
 struct dnsp_zone {
     TALLOC_CTX *mem_ctx;
+
     dnsp_zone_info info;
 };
 
 /* Operations: enumerate zones, count/index/get views, free. */
 struct dnsp_zone_list {
     TALLOC_CTX *mem_ctx;
+
     size_t count;
     dnsp_zone_info *items;
 };
+
+
 
 /* Operations: enumerate direct children, count/index/get views, free.
  * Filtering RR types must not hide intermediate nodes needed for navigation.
  */
 struct dnsp_node_list {
     TALLOC_CTX *mem_ctx;
+
     char *zone_name;
     char *parent_name;
+
     size_t count;
     dnsp_node_info *items;
 };
+
+
 
 /* Operations: read one owner's RRs with a type filter, count/index/get const
  * records, free. This is not an implicit recursive zone export.
  */
 struct dnsp_record_list {
     TALLOC_CTX *mem_ctx;
+
     char *zone_name;
     char *owner_name;
+
     size_t count;
     struct dnsp_record *items;
 };
+
 
 
 /* Shared implementation interfaces. Never part of the installed API. */
@@ -114,6 +135,17 @@ char *dnsp_name_absolute(TALLOC_CTX *ctx, const char *zone, const char *owner,
 bool dnsp_name_in_zone(const char *absolute, const char *zone);
 char *dnsp_reverse_name(TALLOC_CTX *ctx, const dnsp_record *record,
                         dnsp_error *error);
+
+
+
+bool dnsp_record_assign(dnsp_record *record, const dnsp_record_view *view,
+                        dnsp_error *error);
+bool dnsp_record_writable(const dnsp_record *record, dnsp_error *error);
+bool dnsp_record_equal(const dnsp_record *a, const dnsp_record *b);
+bool dnsp_record_to_rpc(TALLOC_CTX *ctx, const dnsp_record_view *view,
+                        struct DNS_RPC_RECORD_BUF *out, dnsp_error *error);
+bool dnsp_record_from_rpc(dnsp_record *record, const struct DNS_RPC_RECORD *in,
+                          dnsp_error *error);
 
 
 
