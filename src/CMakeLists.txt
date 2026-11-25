@@ -13,8 +13,13 @@ pkg_check_modules(SAMBA REQUIRED IMPORTED_TARGET
     talloc
 )
 
+find_library(DNSP_TEVENT_UTIL_LIBRARY NAMES tevent-util
+    HINTS ${SAMBA_LIBRARY_DIRS} REQUIRED)
 find_library(DNSP_SAMBA_ERRORS_LIBRARY NAMES samba-errors
     HINTS ${SAMBA_LIBRARY_DIRS} REQUIRED)
+find_package(Threads REQUIRED)
+pkg_check_modules(KRB5 REQUIRED IMPORTED_TARGET GLOBAL krb5)
+
 # ALT Samba provides the handwritten DNSSERVER helpers in this private library.
 # Its ABI is tied to the installed Samba build, not to our public API.
 find_library(DNSP_NDR_SAMBA_LIBRARY
@@ -34,6 +39,8 @@ add_library(dnsp SHARED
     dnsp_result.c
     dnsp_name.c
     dnsp_error.c
+    dnsp_rpc.c
+    libdnsp.map
     "${PROJECT_SOURCE_DIR}/generated/gen_ndr/ndr_dnsp.c"
     "${PROJECT_SOURCE_DIR}/generated/gen_ndr/ndr_dnsserver.c"
     "${PROJECT_SOURCE_DIR}/generated/gen_ndr/ndr_dnsserver_c.c"
@@ -57,10 +64,16 @@ target_include_directories(dnsp
 )
 target_link_libraries(dnsp PRIVATE
     PkgConfig::SAMBA
+    PkgConfig::KRB5
     "${DNSP_NDR_SAMBA_LIBRARY}"
+    "${DNSP_TEVENT_UTIL_LIBRARY}"
     "${DNSP_SAMBA_ERRORS_LIBRARY}"
+    Threads::Threads
 )
 target_link_options(dnsp PRIVATE "LINKER:--no-undefined")
+target_link_options(dnsp PRIVATE
+    "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/libdnsp.map")
+set_property(TARGET dnsp APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/libdnsp.map")
 
 install(TARGETS dnsp EXPORT LibDnspTargets
     LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"

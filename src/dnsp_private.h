@@ -149,4 +149,22 @@ bool dnsp_record_from_rpc(dnsp_record *record, const struct DNS_RPC_RECORD *in,
 
 
 
+bool dnsp_rpc_query(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
+                    const char *operation, enum DNS_RPC_TYPEID *type,
+                    union DNSSRV_RPC_UNION *data, dnsp_error *error);
+bool dnsp_rpc_complex(dnsp_client *client, TALLOC_CTX *ctx,
+                      enum DNS_RPC_TYPEID input_type,
+                      union DNSSRV_RPC_UNION input,
+                      enum DNS_RPC_TYPEID *type,
+                      union DNSSRV_RPC_UNION *data, dnsp_error *error);
+bool dnsp_rpc_operation(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
+                        const char *operation, enum DNS_RPC_TYPEID type,
+                        union DNSSRV_RPC_UNION data, dnsp_error *error);
+bool dnsp_rpc_enum(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
+                   const char *owner, dnsp_record_type type, uint32_t flags,
+                   struct DNS_RPC_RECORDS_ARRAY **out, dnsp_error *error);
+bool dnsp_rpc_update(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
+                     const char *owner, struct DNS_RPC_RECORD_BUF *add,
+                     struct DNS_RPC_RECORD_BUF *remove, dnsp_error *error);
+
 #endif /* LIBDNSP_PRIVATE_H */

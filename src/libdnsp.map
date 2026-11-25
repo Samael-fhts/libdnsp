@@ -1,0 +1,35 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+{
+    global:
+        dnsp_status_name;
+        dnsp_client_open;
+        dnsp_client_close;
+        dnsp_zones_list;
+        dnsp_zone_list_count;
+        dnsp_zone_list_get;
+        dnsp_zone_list_free;
+        dnsp_zone_query;
+        dnsp_zone_get_info;
+        dnsp_zone_free;
+        dnsp_zone_create;
+        dnsp_zone_delete;
+        dnsp_nodes_list;
+        dnsp_node_list_count;
+        dnsp_node_list_get;
+        dnsp_node_list_free;
+        dnsp_record_create;
+        dnsp_record_set;
+        dnsp_record_get;
+        dnsp_record_free;
+        dnsp_records_list;
+        dnsp_record_list_count;
+        dnsp_record_list_get;
+        dnsp_record_list_free;
+        dnsp_record_add;
+        dnsp_record_update;
+        dnsp_record_delete;
+        dnsp_record_update_ttl;
+        dnsp_record_rename;
+        dnsp_address_ptr_create;
+    local: *;
+};
