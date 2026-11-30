@@ -58,6 +58,7 @@ const char *dnsp_status_name(dnsp_status status)
     STATUS(DNSP_ERROR_PARTIAL_SUCCESS);
     STATUS(DNSP_ERROR_OUTCOME_UNKNOWN);
     STATUS(DNSP_ERROR_INTERNAL);
+    STATUS(DNSP_ERROR_SESSION_EXPIRED);
 #undef STATUS
     default:
         return "DNSP_ERROR_UNKNOWN";
@@ -84,7 +85,7 @@ bool dnsp_rpc_status(NTSTATUS status, WERROR result, bool write, dnsp_error *err
                    NT_STATUS_EQUAL(status, NT_STATUS_NO_LOGON_SERVERS)) {
             code = DNSP_ERROR_AUTHENTICATION;
         } else if (NT_STATUS_EQUAL(status, NT_STATUS_NETWORK_SESSION_EXPIRED)) {
-            code = DNSP_ERROR_CREDENTIALS_EXPIRED;
+            code = DNSP_ERROR_SESSION_EXPIRED;
         } else if (NT_STATUS_EQUAL(status, NT_STATUS_INVALID_NETWORK_RESPONSE) ||
                    NT_STATUS_EQUAL(status, NT_STATUS_RPC_PROTOCOL_ERROR)) {
             code = DNSP_ERROR_INVALID_RESPONSE;

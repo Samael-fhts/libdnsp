@@ -2,7 +2,7 @@
 find_package(PkgConfig REQUIRED)
 
 # Samba 4.22 uses libndr ABI 6; do not silently build with the older ABI 5 SDK.
-pkg_check_modules(SAMBA REQUIRED IMPORTED_TARGET
+pkg_check_modules(SAMBA REQUIRED IMPORTED_TARGET GLOBAL
     ndr>=6.0.0
     ndr_nbt
     dcerpc

@@ -35,7 +35,9 @@ enum {
     DNSP_ERROR_SERVER = 15,
     DNSP_ERROR_PARTIAL_SUCCESS = 16,
     DNSP_ERROR_OUTCOME_UNKNOWN = 17,
-    DNSP_ERROR_INTERNAL = 18
+    DNSP_ERROR_INTERNAL = 18,
+    /* Session expired; credentials may still be valid for reauthentication. */
+    DNSP_ERROR_SESSION_EXPIRED = 19
 };
 
 typedef uint32_t dnsp_error_source;
