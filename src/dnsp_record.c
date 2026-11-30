@@ -129,7 +129,7 @@ dnsp_record_list *dnsp_records_list(dnsp_client *client, const char *zone_name,
         goto list_nomem;
     }
 
-    list->zone_name = dnsp_name_zone(list, zone_name, error);
+    list->zone_name = dnsp_name_normalize(list, zone_name, error);
     if (!list->zone_name) {
         goto fail;
     }
@@ -220,7 +220,7 @@ static void write_record(dnsp_client *client, const char *zone_name,
         return;
     }
 
-    zone = dnsp_name_zone(tmp, zone_name, error);
+    zone = dnsp_name_normalize(tmp, zone_name, error);
     if (!zone) {
         goto done;
     }
@@ -308,7 +308,7 @@ dnsp_record_rename_result dnsp_record_rename(
         goto nomem;
     }
 
-    zone = dnsp_name_zone(tmp, request->zone_name, error);
+    zone = dnsp_name_normalize(tmp, request->zone_name, error);
     if (!zone) {
         goto done;
     }
@@ -394,7 +394,7 @@ dnsp_address_ptr_result dnsp_address_ptr_create(
         goto nomem;
     }
 
-    zone = dnsp_name_zone(tmp, request->zone_name, error);
+    zone = dnsp_name_normalize(tmp, request->zone_name, error);
     if (!zone) {
         goto done;
     }
@@ -417,7 +417,7 @@ dnsp_address_ptr_result dnsp_address_ptr_create(
     }
 
     if (request->reverse_zone_name) {
-        reverse_zone = dnsp_name_zone(tmp, request->reverse_zone_name, error);
+        reverse_zone = dnsp_name_normalize(tmp, request->reverse_zone_name, error);
         if (!reverse_zone) {
             goto done;
         }

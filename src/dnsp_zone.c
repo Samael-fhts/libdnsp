@@ -107,7 +107,7 @@ dnsp_zone_list *dnsp_zones_list(dnsp_client *client, dnsp_error *error)
             goto malformed;
         }
 
-        dst->name = dnsp_name_zone(list, src->pszZoneName, error);
+        dst->name = dnsp_name_normalize(list, src->pszZoneName, error);
         if (!dst->name) {
             goto fail;
         }
@@ -184,7 +184,7 @@ dnsp_zone *dnsp_zone_query(dnsp_client *client, const char *zone_name, dnsp_erro
         goto zone_nomem;
     }
 
-    name = dnsp_name_zone(tmp, zone_name, error);
+    name = dnsp_name_normalize(tmp, zone_name, error);
     if (!name) {
         goto fail;
     }
@@ -201,7 +201,7 @@ dnsp_zone *dnsp_zone_query(dnsp_client *client, const char *zone_name, dnsp_erro
     }
 
     raw = data.ZoneInfo;
-    zone->info.name = dnsp_name_zone(zone, raw->pszZoneName, error);
+    zone->info.name = dnsp_name_normalize(zone, raw->pszZoneName, error);
     if (!zone->info.name) {
         goto fail;
     }
@@ -279,7 +279,7 @@ dnsp_zone_create_result dnsp_zone_create(
         goto done;
     }
 
-    name = dnsp_name_zone(tmp, options->name, error);
+    name = dnsp_name_normalize(tmp, options->name, error);
     if (!name) {
         goto done;
     }
@@ -337,7 +337,7 @@ void dnsp_zone_delete(dnsp_client *client, const char *zone_name, dnsp_error *er
         return;
     }
 
-    name = dnsp_name_zone(tmp, zone_name, error);
+    name = dnsp_name_normalize(tmp, zone_name, error);
     if (name) {
         zone = dnsp_zone_query(client, name, error);
         if (zone) {

@@ -29,7 +29,7 @@ dnsp_node_list *dnsp_nodes_list(dnsp_client *client, const char *zone_name,
         goto list_nomem;
     }
 
-    list->zone_name = dnsp_name_zone(list, zone_name, error);
+    list->zone_name = dnsp_name_normalize(list, zone_name, error);
     if (!list->zone_name) {
         goto fail;
     }

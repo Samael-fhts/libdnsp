@@ -126,7 +126,7 @@ void dnsp_compound_finish(dnsp_error *error,
 
 
 
-char *dnsp_name_zone(TALLOC_CTX *ctx, const char *name, dnsp_error *error);
+char *dnsp_name_normalize(TALLOC_CTX *ctx, const char *name, dnsp_error *error);
 char *dnsp_name_target(TALLOC_CTX *ctx, const char *name, dnsp_error *error);
 char *dnsp_name_owner(TALLOC_CTX *ctx, const char *zone, const char *name,
                       dnsp_error *error);

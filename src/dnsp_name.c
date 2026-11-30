@@ -10,7 +10,7 @@
 /* DNS names use ASCII presentation (IDNA A-labels when needed). Underscores,
  * wildcards and service labels are accepted, not just host-name characters.
  */
-char *dnsp_name_zone(TALLOC_CTX *ctx, const char *name, dnsp_error *error)
+char *dnsp_name_normalize(TALLOC_CTX *ctx, const char *name, dnsp_error *error)
 {
     size_t length, label = 0;
     char *out;
@@ -74,7 +74,7 @@ invalid:
 
 char *dnsp_name_target(TALLOC_CTX *ctx, const char *name, dnsp_error *error)
 {
-    char *base = dnsp_name_zone(ctx, name, error);
+    char *base = dnsp_name_normalize(ctx, name, error);
     char *out;
 
     if (base == NULL || strcmp(base, ".") == 0) {
@@ -123,7 +123,7 @@ char *dnsp_name_owner(TALLOC_CTX *ctx, const char *zone, const char *name, dnsp_
         return out;
     }
 
-    base = dnsp_name_zone(ctx, name, error);
+    base = dnsp_name_normalize(ctx, name, error);
     if (base == NULL) {
         return NULL;
     }
