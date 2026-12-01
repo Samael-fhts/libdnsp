@@ -25,19 +25,157 @@ static void expect_session_expired(bool write, dnsp_status expected)
     CHECK(error.message[0] != '\0');
 }
 
+static void rpc_statuses(void)
+{
+    const struct {
+        NTSTATUS native;
+        dnsp_status expected;
+    } cases[] = {
+        {NT_STATUS_IO_TIMEOUT, DNSP_ERROR_TIMEOUT},
+        {NT_STATUS_NO_MEMORY, DNSP_ERROR_NO_MEMORY},
+        {NT_STATUS_ACCESS_DENIED, DNSP_ERROR_ACCESS_DENIED},
+        {NT_STATUS_LOGON_FAILURE, DNSP_ERROR_AUTHENTICATION},
+        {NT_STATUS_NO_LOGON_SERVERS, DNSP_ERROR_AUTHENTICATION},
+        {NT_STATUS_NETWORK_SESSION_EXPIRED, DNSP_ERROR_SESSION_EXPIRED},
+        {NT_STATUS_INVALID_NETWORK_RESPONSE, DNSP_ERROR_INVALID_RESPONSE},
+        {NT_STATUS_RPC_PROTOCOL_ERROR, DNSP_ERROR_INVALID_RESPONSE},
+        {NT_STATUS_CONNECTION_RESET, DNSP_ERROR_CONNECTION_LOST},
+        {NT_STATUS_UNSUCCESSFUL, DNSP_ERROR_UNAVAILABLE},
+    };
 
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        dnsp_error error;
+        CHECK(dnsp_error_begin(&error));
+        CHECK(!dnsp_rpc_status(cases[i].native, WERR_OK, false, &error));
+        if (error.code != cases[i].expected) {
+            fprintf(stderr, "NTSTATUS=0x%08x: expected %s, got %s\n",
+                    (unsigned)NT_STATUS_V(cases[i].native), dnsp_status_name(cases[i].expected),
+                    dnsp_status_name(error.code));
+        }
+        CHECK(error.code == cases[i].expected);
+        CHECK(error.source == DNSP_ERROR_SOURCE_NTSTATUS);
+        CHECK(error.native_code == NT_STATUS_V(cases[i].native));
 
-int main(void)
+        CHECK(!dnsp_rpc_status(cases[i].native, WERR_OK, true, &error));
+        CHECK(error.code == DNSP_ERROR_OUTCOME_UNKNOWN);
+        CHECK(error.native_code == NT_STATUS_V(cases[i].native));
+    }
+}
+
+static void server_statuses(void)
+{
+    const struct {
+        WERROR native;
+        dnsp_status expected;
+    } cases[] = {
+        {WERR_ACCESS_DENIED, DNSP_ERROR_ACCESS_DENIED},
+        {WERR_NOT_ENOUGH_MEMORY, DNSP_ERROR_NO_MEMORY},
+        {WERR_DNS_ERROR_ZONE_DOES_NOT_EXIST, DNSP_ERROR_ZONE_NOT_FOUND},
+        {WERR_DNS_ERROR_NAME_DOES_NOT_EXIST, DNSP_ERROR_NODE_NOT_FOUND},
+        {WERR_DNS_ERROR_RECORD_DOES_NOT_EXIST, DNSP_ERROR_RECORD_NOT_FOUND},
+        {WERR_DNS_ERROR_RECORD_ALREADY_EXISTS, DNSP_ERROR_ALREADY_EXISTS},
+        {WERR_DNS_ERROR_ZONE_ALREADY_EXISTS, DNSP_ERROR_ALREADY_EXISTS},
+        {WERR_CALL_NOT_IMPLEMENTED, DNSP_ERROR_NOT_SUPPORTED},
+        {WERR_INVALID_PARAMETER, DNSP_ERROR_INVALID_ARGUMENT},
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        dnsp_error error;
+        CHECK(dnsp_error_begin(&error));
+        CHECK(!dnsp_rpc_status(NT_STATUS_OK, cases[i].native, true, &error));
+        if (error.code != cases[i].expected) {
+            fprintf(stderr, "WERROR=0x%08x: expected %s, got %s\n",
+                    (unsigned)W_ERROR_V(cases[i].native), dnsp_status_name(cases[i].expected),
+                    dnsp_status_name(error.code));
+        }
+        CHECK(error.code == cases[i].expected);
+        CHECK(error.source == DNSP_ERROR_SOURCE_WERROR);
+        CHECK(error.native_code == W_ERROR_V(cases[i].native));
+    }
+}
+
+static void compound_states(void)
+{
+    dnsp_error error;
+    dnsp_step_result first = {0}, second = {0};
+
+    CHECK(dnsp_error_begin(&error));
+    dnsp_step_capture(&first, &error);
+    CHECK(first.state == DNSP_STEP_SUCCEEDED);
+    dnsp_error_set(&error, DNSP_ERROR_ACCESS_DENIED, DNSP_ERROR_SOURCE_WERROR,
+                   W_ERROR_V(WERR_ACCESS_DENIED), "denied: %s", "second");
+    dnsp_step_capture(&second, &error);
+    CHECK(second.state == DNSP_STEP_FAILED);
+    dnsp_compound_finish(&error, &first, &second);
+    CHECK(error.code == DNSP_ERROR_PARTIAL_SUCCESS);
+    CHECK(error.native_code == W_ERROR_V(WERR_ACCESS_DENIED));
+    CHECK(strcmp(error.message, "denied: second") == 0);
+    CHECK(first.error.code == DNSP_OK);
+    CHECK(second.error.code == DNSP_ERROR_ACCESS_DENIED);
+
+    dnsp_error_set(&error, DNSP_ERROR_OUTCOME_UNKNOWN, DNSP_ERROR_SOURCE_NTSTATUS,
+                   NT_STATUS_V(NT_STATUS_IO_TIMEOUT), "uncertain");
+    dnsp_step_capture(&second, &error);
+    CHECK(second.state == DNSP_STEP_OUTCOME_UNKNOWN);
+    dnsp_compound_finish(&error, &first, &second);
+    CHECK(error.code == DNSP_ERROR_OUTCOME_UNKNOWN);
+    first = second;
+    memset(&second, 0, sizeof(second));
+    dnsp_compound_finish(&error, &first, &second);
+    CHECK(error.code == DNSP_ERROR_OUTCOME_UNKNOWN);
+    CHECK(second.state == DNSP_STEP_NOT_STARTED);
+}
+
+static void message_bounds(void)
+{
+    dnsp_error error;
+    char text[1024];
+
+    memset(text, 'x', sizeof(text) - 1);
+    text[sizeof(text) - 1] = '\0';
+    dnsp_error_set(&error, DNSP_ERROR_INTERNAL, DNSP_ERROR_SOURCE_NONE, 0, "%s", text);
+    CHECK(strlen(error.message) == sizeof(error.message) - 1);
+    CHECK(error.message[sizeof(error.message) - 1] == '\0');
+    CHECK(dnsp_error_begin(&error));
+    CHECK(error.code == DNSP_OK && error.source == DNSP_ERROR_SOURCE_NONE);
+    CHECK(error.native_code == 0 && error.message[0] == '\0');
+}
+
+static void session_expiration(void)
 {
     expect_session_expired(false, DNSP_ERROR_SESSION_EXPIRED);
     expect_session_expired(true, DNSP_ERROR_OUTCOME_UNKNOWN);
-
     CHECK(DNSP_ERROR_SESSION_EXPIRED != DNSP_ERROR_CREDENTIALS_EXPIRED);
     CHECK(strcmp(dnsp_status_name(DNSP_ERROR_SESSION_EXPIRED),
                  "DNSP_ERROR_SESSION_EXPIRED") == 0);
     CHECK(strcmp(dnsp_status_name(DNSP_ERROR_CREDENTIALS_EXPIRED),
                  "DNSP_ERROR_CREDENTIALS_EXPIRED") == 0);
+}
 
-    puts("Session expiration mapping and unknown write outcome passed");
-    return 0;
+
+
+int main(int argc, char **argv)
+{
+    const struct {
+        const char *name;
+        void (*run)(void);
+    } cases[] = {
+        {"session_expiration", session_expiration},
+        {"rpc_statuses", rpc_statuses},
+        {"server_statuses", server_statuses},
+        {"compound_states", compound_states},
+        {"message_bounds", message_bounds},
+    };
+
+    if (argc == 2) {
+        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+            if (strcmp(argv[1], cases[i].name) == 0) {
+                cases[i].run();
+                return 0;
+            }
+        }
+    }
+
+    fprintf(stderr, "Usage: dnsp_test_error CASE (see ctest -N)\n");
+    return 2;
 }
