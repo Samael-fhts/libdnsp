@@ -104,23 +104,165 @@ static Records read(dnsp_client *client, const std::string &zone, const char *ow
     return result;
 }
 
+static void check_record_type(dnsp_client *client, const std::string &zone,
+                              dnsp_record_type type)
+{
+    dnsp_error error{};
+    const dnsp_txt_string txt[] = {{"first", 5}, {"second", 6}, {"", 0}};
+    const dnsp_txt_string changed_txt[] = {{"changed", 7}, {"", 0}};
+    dnsp_record_view view{};
+    view.type = type;
+    view.ttl_seconds = 300;
+    std::string owner = "rr-" + std::to_string(type);
+    switch (type) {
+    case DNSP_TYPE_A:
+        view.data.a.address = "192.0.2.10";
+        break;
+    case DNSP_TYPE_AAAA:
+        view.data.aaaa.address = "2001:db8::10";
+        break;
+    case DNSP_TYPE_CNAME:
+    case DNSP_TYPE_PTR:
+        view.data.cname.target = "target.example.org.";
+        break;
+    case DNSP_TYPE_MX:
+        view.data.mx = {10, "mail.example.org."};
+        break;
+    case DNSP_TYPE_SRV:
+        view.data.srv = {10, 20, 389, "dc.example.org."};
+        owner = "_ldap._tcp";
+        break;
+    case DNSP_TYPE_TXT:
+        view.data.txt = {3, txt};
+        break;
+    }
+
+    const std::string phase = "RR " + std::to_string(type) + " owner=" + owner;
+    auto record = make(view);
+    dnsp_record_add(client, zone.c_str(), owner.c_str(), record.get(), &error);
+    check(error, (phase + " add").c_str());
+    dnsp_record_add(client, zone.c_str(), owner.c_str(), record.get(), &error);
+    require(error.code == DNSP_ERROR_ALREADY_EXISTS, (phase + " duplicate not detected").c_str());
+
+    auto listed = read(client, zone, owner.c_str(), type);
+    require(dnsp_record_list_count(listed.get()) == 1, (phase + " read-back count mismatch").c_str());
+    const auto *old = dnsp_record_list_get(listed.get(), 0, &error);
+    check(error, "record_list_get");
+    dnsp_record_view actual{};
+    dnsp_record_get(old, &actual, &error);
+    check(error, "record_get");
+    require(actual.type == type && actual.ttl_seconds == 300, (phase + " metadata mismatch").c_str());
+    require(same_data(actual, view), (phase + " payload mismatch").c_str());
+
+    dnsp_record_update_ttl(client, zone.c_str(), owner.c_str(), old, 600, &error);
+    check(error, (phase + " TTL update").c_str());
+    auto ttl = read(client, zone, owner.c_str(), type);
+    const auto *current = dnsp_record_list_get(ttl.get(), 0, &error);
+    check(error, "record_list_get");
+    dnsp_record_get(current, &actual, &error);
+    check(error, "record_get");
+    require(actual.ttl_seconds == 600, (phase + " TTL mismatch").c_str());
+
+    auto changed = view;
+    switch (type) {
+    case DNSP_TYPE_A:
+        changed.data.a.address = "192.0.2.20";
+        break;
+    case DNSP_TYPE_AAAA:
+        changed.data.aaaa.address = "2001:db8::20";
+        break;
+    case DNSP_TYPE_CNAME:
+    case DNSP_TYPE_PTR:
+        changed.data.cname.target = "changed.example.org.";
+        break;
+    case DNSP_TYPE_MX:
+        changed.data.mx = {20, "mail2.example.org."};
+        break;
+    case DNSP_TYPE_SRV:
+        changed.data.srv = {20, 30, 636, "dc2.example.org."};
+        break;
+    case DNSP_TYPE_TXT:
+        changed.data.txt = {2, changed_txt};
+        break;
+    }
+
+    auto replacement = make(changed);
+    dnsp_record_update(client, zone.c_str(), owner.c_str(), old, replacement.get(), &error);
+    check(error, (phase + " payload update").c_str());
+    auto updated = read(client, zone, owner.c_str(), type);
+    require(dnsp_record_list_count(updated.get()) == 1, (phase + " update duplicated RR").c_str());
+    current = dnsp_record_list_get(updated.get(), 0, &error);
+    check(error, "record_list_get");
+    dnsp_record_get(current, &actual, &error);
+    check(error, "record_get");
+    require(same_data(actual, changed), (phase + " updated payload mismatch").c_str());
+
+    if (type == DNSP_TYPE_A) {
+        dnsp_record_rename_request rename{zone.c_str(), owner.c_str(), "renamed", current};
+        const auto renamed = dnsp_record_rename(client, &rename, &error);
+        check(error, "record_rename");
+        require(renamed.add_new.state == DNSP_STEP_SUCCEEDED && renamed.delete_old.state == DNSP_STEP_SUCCEEDED,
+                "Rename steps not confirmed");
+        dnsp_record_delete(client, zone.c_str(), "renamed", replacement.get(), &error);
+    } else {
+        dnsp_record_delete(client, zone.c_str(), owner.c_str(), current, &error);
+    }
+    check(error, (phase + " delete").c_str());
+    std::cout << phase << ": add/read/TTL/update/delete OK" << std::endl;
+}
+
 
 
 int main(int argc, char **argv)
 {
-    if (argc < 3 || argc > 4 || (argc == 4 && std::strcmp(argv[3], "--write") != 0)) {
-        std::cerr << "Usage: dnsp_test_live SERVER CCACHE [--write]\n";
+    if (argc < 3 || argc > 5 || (argc >= 4 && std::strcmp(argv[3], "--write") != 0)) {
+        std::cerr << "Usage: dnsp_test_live SERVER CCACHE [--write [A|AAAA|CNAME|MX|PTR|SRV|TXT]]\n";
         return 2;
+    }
+
+    dnsp_record_type selected = DNSP_TYPE_ALL;
+    if (argc == 5) {
+        const struct { const char *name; dnsp_record_type type; } types[] = {
+            {"A", DNSP_TYPE_A}, {"AAAA", DNSP_TYPE_AAAA}, {"CNAME", DNSP_TYPE_CNAME},
+            {"MX", DNSP_TYPE_MX}, {"PTR", DNSP_TYPE_PTR}, {"SRV", DNSP_TYPE_SRV}, {"TXT", DNSP_TYPE_TXT},
+        };
+        for (const auto &type : types) {
+            if (std::strcmp(argv[4], type.name) == 0) {
+                selected = type.type;
+                break;
+            }
+        }
+        if (selected == DNSP_TYPE_ALL) {
+            std::cerr << "Unknown RR type: " << argv[4] << '\n';
+            return 2;
+        }
     }
 
     Client client(nullptr, &dnsp_client_close);
     std::string forward_name, reverse_name, ipv6_zone;
     bool own_forward = false, own_reverse = false, own_ipv6 = false;
+    bool cleanup_started = false;
     dnsp_error error{};
+    dnsp_client_options options{};
 
     auto cleanup = [&] {
-        if (!client) {
+        if (cleanup_started || (!own_forward && !own_reverse && !own_ipv6)) {
             return;
+        }
+        cleanup_started = true;
+
+        /* Lifetime checks deliberately close the client. A later assertion
+         * must not skip cleanup merely because the connection was closed.
+         */
+        if (!client) {
+            dnsp_error reconnect_error{};
+            client.reset(dnsp_client_open(&options, &reconnect_error));
+            if (!client) {
+                std::cerr << "Cannot reconnect for cleanup: " << reconnect_error.message
+                          << "; inspect test zones: " << forward_name << ' '
+                          << reverse_name << ' ' << ipv6_zone << '\n';
+                return;
+            }
         }
 
         if (own_forward) {
@@ -150,7 +292,6 @@ int main(int argc, char **argv)
     };
 
     try {
-        dnsp_client_options options{};
         options.server = argv[1];
         options.auth_type = DNSP_AUTH_KERBEROS;
         options.auth.kerberos.ccache_name = argv[2];
@@ -228,112 +369,16 @@ int main(int argc, char **argv)
             }
         }
 
-        const dnsp_txt_string txt[] = {{"first", 5}, {"second", 6}, {"", 0}};
-        const dnsp_txt_string changed_txt[] = {{"changed", 7}, {"", 0}};
         for (dnsp_record_type type : {DNSP_TYPE_A, DNSP_TYPE_AAAA, DNSP_TYPE_CNAME, DNSP_TYPE_MX,
                                       DNSP_TYPE_PTR, DNSP_TYPE_SRV, DNSP_TYPE_TXT}) {
-            dnsp_record_view view{};
-            view.type = type;
-            view.ttl_seconds = 300;
-            std::string owner = "rr-" + std::to_string(type);
-            switch (type) {
-            case DNSP_TYPE_A:
-                view.data.a.address = "192.0.2.10";
-                break;
-            case DNSP_TYPE_AAAA:
-                view.data.aaaa.address = "2001:db8::10";
-                break;
-            case DNSP_TYPE_CNAME:
-            case DNSP_TYPE_PTR:
-                view.data.cname.target = "target.example.org.";
-                break;
-            case DNSP_TYPE_MX:
-                view.data.mx = {10, "mail.example.org."};
-                break;
-            case DNSP_TYPE_SRV:
-                view.data.srv = {10, 20, 389, "dc.example.org."};
-                owner = "_ldap._tcp";
-                break;
-            case DNSP_TYPE_TXT:
-                view.data.txt = {3, txt};
-                break;
+            if (selected == DNSP_TYPE_ALL || selected == type) {
+                check_record_type(client.get(), forward_name, type);
             }
-
-            auto record = make(view);
-            dnsp_record_add(client.get(), forward_name.c_str(), owner.c_str(), record.get(), &error);
-            check(error, "record_add");
-            dnsp_record_add(client.get(), forward_name.c_str(), owner.c_str(), record.get(), &error);
-            require(error.code == DNSP_ERROR_ALREADY_EXISTS, "Duplicate RR not detected");
-
-            auto listed = read(client.get(), forward_name, owner.c_str(), type);
-            require(dnsp_record_list_count(listed.get()) == 1, "RR read-back count mismatch");
-            const auto *old = dnsp_record_list_get(listed.get(), 0, &error);
-            check(error, "record_list_get");
-            dnsp_record_view actual{};
-            dnsp_record_get(old, &actual, &error);
-            check(error, "record_get");
-            require(actual.type == type && actual.ttl_seconds == 300, "RR read-back metadata mismatch");
-            require(same_data(actual, view), "RR read-back payload mismatch");
-            if (type == DNSP_TYPE_TXT) {
-                require(actual.data.txt.count == 3 && actual.data.txt.strings[1].length == 6, "TXT part mismatch");
-            }
-
-            dnsp_record_update_ttl(client.get(), forward_name.c_str(), owner.c_str(), old, 600, &error);
-            check(error, "record_update_ttl");
-            auto ttl = read(client.get(), forward_name, owner.c_str(), type);
-            const auto *current = dnsp_record_list_get(ttl.get(), 0, &error);
-            check(error, "record_list_get");
-            dnsp_record_get(current, &actual, &error);
-            check(error, "record_get");
-            require(actual.ttl_seconds == 600, "TTL read-back mismatch");
-
-            auto changed = view;
-            switch (type) {
-            case DNSP_TYPE_A:
-                changed.data.a.address = "192.0.2.20";
-                break;
-            case DNSP_TYPE_AAAA:
-                changed.data.aaaa.address = "2001:db8::20";
-                break;
-            case DNSP_TYPE_CNAME:
-            case DNSP_TYPE_PTR:
-                changed.data.cname.target = "changed.example.org.";
-                break;
-            case DNSP_TYPE_MX:
-                changed.data.mx = {20, "mail2.example.org."};
-                break;
-            case DNSP_TYPE_SRV:
-                changed.data.srv = {20, 30, 636, "dc2.example.org."};
-                break;
-            case DNSP_TYPE_TXT:
-                changed.data.txt = {2, changed_txt};
-                break;
-            }
-
-            auto replacement = make(changed);
-            dnsp_record_update(client.get(), forward_name.c_str(), owner.c_str(), old, replacement.get(), &error);
-            check(error, "record_update");
-            auto updated = read(client.get(), forward_name, owner.c_str(), type);
-            require(dnsp_record_list_count(updated.get()) == 1, "Update duplicated RR");
-            current = dnsp_record_list_get(updated.get(), 0, &error);
-            check(error, "record_list_get");
-            dnsp_record_get(current, &actual, &error);
-            check(error, "record_get");
-            require(same_data(actual, changed), "Updated RR payload mismatch");
-
-            if (type == DNSP_TYPE_A) {
-                dnsp_record_rename_request rename{forward_name.c_str(), owner.c_str(), "renamed", current};
-                const auto renamed = dnsp_record_rename(client.get(), &rename, &error);
-                check(error, "record_rename");
-                require(renamed.add_new.state == DNSP_STEP_SUCCEEDED && renamed.delete_old.state == DNSP_STEP_SUCCEEDED,
-                        "Rename steps not confirmed");
-                dnsp_record_delete(client.get(), forward_name.c_str(), "renamed", replacement.get(), &error);
-                check(error, "record_delete renamed");
-            } else {
-                dnsp_record_delete(client.get(), forward_name.c_str(), owner.c_str(), current, &error);
-                check(error, "record_delete");
-            }
-            std::cout << "RR type " << type << ": add/read/TTL/update/delete OK" << std::endl;
+        }
+        if (selected != DNSP_TYPE_ALL) {
+            cleanup();
+            require(!own_forward, "Test-zone cleanup incomplete");
+            return 0;
         }
 
         // Tree node with both its own RR and a descendant: exercises has_records.
