@@ -14,4 +14,24 @@ C-библиотека для администрирования DNS-зон и �
 операции с зонами и записями; основные сценарии проверены на тестовом
 Samba AD DC. Редактирование NS/SOA пока представлено заглушками.
 
+## Сборка и тесты
+
+Нужны CMake ≥ 3.20, C11-компилятор, pkg-config, согласованный Samba 4.22 SDK
+с `ndr >= 6`, talloc, tevent и Kerberos development-файлы. Для тестов дополнительно
+нужны C++17-компилятор и **CTest** (в ALT — отдельный пакет `ctest`).
+PIDL для обычной сборки не требуется.
+
+```sh
+cmake -S . -B build -DDNSP_BUILD_TESTS=ON
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+Обычные тесты не требуют DC и не изменяют DNS. Во время выполнения нужны
+совместимые библиотеки Samba, включая приватную NDR-библиотеку, talloc, tevent
+и Kerberos; CMake/CTest и development-пакеты не нужны.
+
+Подробности: [сборка, зависимости и проверка](TESTING.md).
+API может дополняться при проектировании обёртки для ADMC.
+
 Лицензия нового кода — **GPL-3.0-or-later**, см. [`LICENSE.md`](LICENSE.md).
