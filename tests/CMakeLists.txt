@@ -87,6 +87,19 @@ foreach(case IN ITEMS null_contract deep_copy self_assignment failed_set record_
 endforeach()
 set_tests_properties(dnsp.consumer.c PROPERTIES LABELS "local;consumer" TIMEOUT 20)
 
+add_test(NAME dnsp.consumer.installed
+    COMMAND "${CMAKE_COMMAND}"
+        "-DDNSP_BUILD_DIR=${PROJECT_BINARY_DIR}"
+        "-DDNSP_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DDNSP_CONFIG=$<CONFIG>"
+        "-DDNSP_C_COMPILER=${CMAKE_C_COMPILER}"
+        "-DDNSP_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+        "-DDNSP_C_FLAGS=${CMAKE_C_FLAGS}"
+        "-DDNSP_CXX_FLAGS=${CMAKE_CXX_FLAGS}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/installed.cmake"
+)
+set_tests_properties(dnsp.consumer.installed PROPERTIES LABELS "local;consumer;installed" TIMEOUT 120)
+
 add_executable(dnsp_test_live live.cpp)
 target_compile_features(dnsp_test_live PRIVATE cxx_std_17)
 target_link_libraries(dnsp_test_live PRIVATE dnsp)
