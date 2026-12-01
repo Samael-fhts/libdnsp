@@ -54,6 +54,11 @@ set_target_properties(dnsp PROPERTIES
     C_EXTENSIONS YES
 )
 
+# The private dependency is outside the loader's default library directories.
+# Keep its directory after installation, not only in CMake's build-tree RPATH.
+get_filename_component(DNSP_SAMBA_PRIVATE_LIBRARY_DIR "${DNSP_NDR_SAMBA_LIBRARY}" DIRECTORY)
+set_property(TARGET dnsp APPEND PROPERTY INSTALL_RPATH "${DNSP_SAMBA_PRIVATE_LIBRARY_DIR}")
+
 target_include_directories(dnsp
     PUBLIC
         "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>"
