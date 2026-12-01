@@ -7,7 +7,10 @@ add_test(NAME dnsp.consumer.c COMMAND dnsp_test_c)
 add_executable(dnsp_test_auth auth.c)
 target_compile_features(dnsp_test_auth PRIVATE c_std_11)
 target_link_libraries(dnsp_test_auth PRIVATE dnsp PkgConfig::KRB5)
-add_test(NAME dnsp.auth COMMAND dnsp_test_auth)
+foreach(case IN ITEMS missing empty expired future)
+    add_test(NAME dnsp.auth.${case} COMMAND dnsp_test_auth ${case})
+    set_tests_properties(dnsp.auth.${case} PROPERTIES LABELS "local;auth" TIMEOUT 20)
+endforeach()
 
 # Compile the private mapper directly without exporting internal API symbols.
 add_executable(dnsp_test_error error.c "${PROJECT_SOURCE_DIR}/src/dnsp_error.c")
