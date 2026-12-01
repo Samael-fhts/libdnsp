@@ -4,6 +4,23 @@
 #include <arpa/inet.h>
 #include <string.h>
 
+/* Direct casts to Samba RR types require identical DNS type numbers. */
+#define CHECK_RR_TYPE(name) \
+    _Static_assert((unsigned)DNSP_TYPE_##name == (unsigned)DNS_TYPE_##name, \
+                   "DNS record type mismatch: " #name)
+
+CHECK_RR_TYPE(A);
+CHECK_RR_TYPE(AAAA);
+CHECK_RR_TYPE(NS);
+CHECK_RR_TYPE(CNAME);
+CHECK_RR_TYPE(SOA);
+CHECK_RR_TYPE(PTR);
+CHECK_RR_TYPE(MX);
+CHECK_RR_TYPE(TXT);
+CHECK_RR_TYPE(SRV);
+
+#undef CHECK_RR_TYPE
+
 static bool copy_value(TALLOC_CTX *ctx, const dnsp_record_view *src,
                        dnsp_record_view *dst, dnsp_error *error)
 {
