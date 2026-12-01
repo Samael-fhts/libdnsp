@@ -43,8 +43,13 @@ target_include_directories(dnsp_test_internal PRIVATE
     "${PROJECT_SOURCE_DIR}/generated"
 )
 target_link_libraries(dnsp_test_internal PRIVATE PkgConfig::SAMBA "${DNSP_SAMBA_ERRORS_LIBRARY}")
+target_link_options(dnsp_test_internal PRIVATE
+    "LINKER:--wrap=talloc_named_const" "LINKER:--wrap=_talloc_zero"
+    "LINKER:--wrap=_talloc_zero_array" "LINKER:--wrap=talloc_strdup"
+    "LINKER:--wrap=talloc_strndup" "LINKER:--wrap=talloc_asprintf")
 foreach(case IN ITEMS names_normalization names_owners names_reverse conversions_encode
-        conversions_decode malformed_rpc)
+        conversions_decode malformed_rpc allocation_stability allocation_failures result_lifetime malformed_lists
+        empty_results unsupported_writes compound_stop compound_partial)
     add_test(NAME dnsp.internal.${case} COMMAND dnsp_test_internal ${case})
     set_tests_properties(dnsp.internal.${case} PROPERTIES LABELS "local;unit" TIMEOUT 20)
 endforeach()

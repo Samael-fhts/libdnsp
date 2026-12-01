@@ -28,6 +28,61 @@ static struct {
     bool children;
 } mock;
 
+/* Fail one allocation boundary at a time in the directly compiled code.
+ * Shared-library internals and unrelated processes are not interposed.
+ */
+static long fail_after = -1;
+
+static bool allocation_fails(void)
+{
+    if (fail_after < 0) {
+        return false;
+    }
+    return fail_after-- == 0;
+}
+
+void *__real_talloc_named_const(const void *, size_t, const char *);
+void *__wrap_talloc_named_const(const void *ctx, size_t size, const char *name)
+{
+    return allocation_fails() ? NULL : __real_talloc_named_const(ctx, size, name);
+}
+
+void *__real__talloc_zero(const void *, size_t, const char *);
+void *__wrap__talloc_zero(const void *ctx, size_t size, const char *name)
+{
+    return allocation_fails() ? NULL : __real__talloc_zero(ctx, size, name);
+}
+
+void *__real__talloc_zero_array(const void *, size_t, unsigned, const char *);
+void *__wrap__talloc_zero_array(const void *ctx, size_t size, unsigned count, const char *name)
+{
+    return allocation_fails() ? NULL : __real__talloc_zero_array(ctx, size, count, name);
+}
+
+char *__real_talloc_strdup(const void *, const char *);
+char *__wrap_talloc_strdup(const void *ctx, const char *text)
+{
+    return allocation_fails() ? NULL : __real_talloc_strdup(ctx, text);
+}
+
+char *__real_talloc_strndup(const void *, const char *, size_t);
+char *__wrap_talloc_strndup(const void *ctx, const char *text, size_t length)
+{
+    return allocation_fails() ? NULL : __real_talloc_strndup(ctx, text, length);
+}
+
+char *__wrap_talloc_asprintf(const void *ctx, const char *format, ...)
+{
+    if (allocation_fails()) {
+        return NULL;
+    }
+    va_list ap;
+    va_start(ap, format);
+    char *result = talloc_vasprintf(ctx, format, ap);
+    va_end(ap);
+    return result;
+}
+
 static dnsp_client *client_new(void)
 {
     dnsp_client *client = talloc_zero(NULL, dnsp_client);
@@ -363,6 +418,289 @@ static void malformed_rpc(void)
     dnsp_record_free(record);
 }
 
+static void allocation_stability(void)
+{
+    dnsp_record *record = address_record();
+    dnsp_error error;
+    dnsp_record_view view = {0};
+    const size_t blocks = talloc_total_blocks(record);
+    const size_t bytes = talloc_total_size(record);
+
+    for (int i = 0; i < 500; ++i) {
+        view.type = DNSP_TYPE_A;
+        view.data.a.address = "192.0.2.20";
+        dnsp_record_set(record, &view, &error);
+        CHECK(error.code == DNSP_OK);
+        CHECK(talloc_total_blocks(record) == blocks);
+        CHECK(talloc_total_size(record) == bytes);
+
+        view.type = DNSP_TYPE_SOA;
+        view.data.soa.primary_server = "ns.example.org.";
+        view.data.soa.administrator = "invalid name";
+        dnsp_record_set(record, &view, &error);
+        CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT);
+        CHECK(talloc_total_blocks(record) == blocks);
+        CHECK(talloc_total_size(record) == bytes);
+    }
+    dnsp_record_free(record);
+}
+
+static void allocation_failures(void)
+{
+    unsigned failed = 0;
+    bool succeeded = false;
+
+    for (long allocation = 0; allocation < 16; ++allocation) {
+        dnsp_record *record = address_record();
+        dnsp_record_view old;
+        dnsp_error error;
+        dnsp_record_get(record, &old, &error);
+        size_t blocks = talloc_total_blocks(record);
+        dnsp_record_view replacement = {0};
+        replacement.type = DNSP_TYPE_SOA;
+        replacement.data.soa.primary_server = "ns.example.org.";
+        replacement.data.soa.administrator = "hostmaster.example.org.";
+
+        fail_after = allocation;
+        dnsp_record_set(record, &replacement, &error);
+        fail_after = -1;
+        if (error.code == DNSP_OK) {
+            succeeded = true;
+            dnsp_record_free(record);
+            break;
+        }
+        CHECK(error.code == DNSP_ERROR_NO_MEMORY);
+        CHECK(talloc_total_blocks(record) == blocks);
+        CHECK(record->value.type == DNSP_TYPE_A);
+        CHECK(record->value.data.a.address == old.data.a.address);
+        CHECK(strcmp(old.data.a.address, "192.0.2.10") == 0);
+        ++failed;
+        dnsp_record_free(record);
+    }
+    CHECK(succeeded && failed >= 3);
+
+    failed = 0;
+    succeeded = false;
+    dnsp_txt_string parts[] = {{"one", 3}, {"two", 3}};
+    dnsp_record_view input = {0};
+    input.type = DNSP_TYPE_TXT;
+    input.data.txt.count = 2;
+    input.data.txt.strings = parts;
+    for (long allocation = 0; allocation < 16; ++allocation) {
+        dnsp_error error;
+        size_t blocks = talloc_total_blocks(NULL);
+        fail_after = allocation;
+        dnsp_record *record = dnsp_record_create(&input, &error);
+        fail_after = -1;
+        if (record) {
+            CHECK(error.code == DNSP_OK);
+            succeeded = true;
+            dnsp_record_free(record);
+            break;
+        }
+        CHECK(error.code == DNSP_ERROR_NO_MEMORY);
+        CHECK(talloc_total_blocks(NULL) == blocks);
+        ++failed;
+    }
+    CHECK(succeeded && failed >= 3);
+}
+
+static void result_lifetime(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_error error;
+    mock.children = true;
+    dnsp_record_list *records = dnsp_records_list(client, "example.org", "host", DNSP_TYPE_A, &error);
+    CHECK(records && error.code == DNSP_OK);
+    dnsp_zone *zone = dnsp_zone_query(client, "example.org", &error);
+    CHECK(zone && error.code == DNSP_OK);
+    dnsp_zone_list *zones = dnsp_zones_list(client, &error);
+    CHECK(zones && error.code == DNSP_OK);
+    dnsp_node_list *nodes = dnsp_nodes_list(client, "example.org", "@", &error);
+    CHECK(nodes && error.code == DNSP_OK);
+    CHECK(talloc_total_blocks(client) == 1);
+    talloc_free(client);
+
+    const dnsp_record *entry = dnsp_record_list_get(records, 0, &error);
+    CHECK(entry && error.code == DNSP_OK);
+    dnsp_record_view view;
+    dnsp_record_get(entry, &view, &error);
+    CHECK(strcmp(view.data.a.address, "192.0.2.10") == 0);
+    CHECK(strcmp(dnsp_zone_get_info(zone, &error).name, "example.org") == 0);
+    CHECK(dnsp_zone_list_count(zones) == 2);
+    CHECK(strcmp(dnsp_zone_list_get(zones, 1, &error).name, "2.0.192.in-addr.arpa") == 0);
+    dnsp_node_info child = dnsp_node_list_get(nodes, 0, &error);
+    CHECK(strcmp(child.name, "child") == 0 && child.has_children && child.has_records);
+    CHECK(dnsp_record_list_get(records, 1, &error) == NULL);
+    CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT);
+    dnsp_record_set((dnsp_record *)entry, &view, &error);
+    CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT);
+    dnsp_record_free((dnsp_record *)entry);
+    dnsp_record_get(entry, &view, &error);
+    CHECK(error.code == DNSP_OK);
+
+    dnsp_record_list_free(records);
+    dnsp_zone_free(zone);
+    dnsp_zone_list_free(zones);
+    dnsp_node_list_free(nodes);
+}
+
+static void malformed_lists(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_error error;
+    const size_t blocks = talloc_total_blocks(NULL);
+
+    for (unsigned mode = 1; mode <= 5; ++mode) {
+        mock.malformed = mode;
+        CHECK(dnsp_records_list(client, "example.org", "host", DNSP_TYPE_ALL, &error) == NULL);
+        CHECK(error.code == DNSP_ERROR_INVALID_RESPONSE);
+        CHECK(talloc_total_blocks(NULL) == blocks);
+    }
+    mock.malformed = 6;
+    CHECK(dnsp_zone_query(client, "example.org", &error) == NULL);
+    CHECK(error.code == DNSP_ERROR_INVALID_RESPONSE);
+    mock.malformed = 7;
+    CHECK(dnsp_zones_list(client, &error) == NULL);
+    CHECK(error.code == DNSP_ERROR_INVALID_RESPONSE);
+    CHECK(talloc_total_blocks(NULL) == blocks);
+    talloc_free(client);
+}
+
+static void empty_results(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_error error;
+    mock.malformed = 8;
+    dnsp_record_list *records = dnsp_records_list(client, "example.org", "host", DNSP_TYPE_A, &error);
+    CHECK(records && error.code == DNSP_OK && dnsp_record_list_count(records) == 0);
+    CHECK(dnsp_record_list_get(records, 0, &error) == NULL);
+    CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT);
+    dnsp_node_list *nodes = dnsp_nodes_list(client, "example.org", "@", &error);
+    CHECK(nodes && error.code == DNSP_OK && dnsp_node_list_count(nodes) == 0);
+    dnsp_zone_list *zones = dnsp_zones_list(client, &error);
+    CHECK(zones && error.code == DNSP_OK && dnsp_zone_list_count(zones) == 0);
+    dnsp_record_list_free(records);
+    dnsp_node_list_free(nodes);
+    dnsp_zone_list_free(zones);
+    talloc_free(client);
+}
+
+static void unsupported_writes(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_error error;
+    const dnsp_record_type types[] = {DNSP_TYPE_NS, DNSP_TYPE_SOA};
+
+    for (size_t i = 0; i < 2; ++i) {
+        dnsp_record_view view = {0};
+        view.type = types[i];
+        if (view.type == DNSP_TYPE_NS) {
+            view.data.ns.target = "ns.example.org.";
+        } else {
+            view.data.soa.primary_server = "ns.example.org.";
+            view.data.soa.administrator = "hostmaster.example.org.";
+        }
+        dnsp_record *record = dnsp_record_create(&view, &error);
+        CHECK(record && error.code == DNSP_OK);
+        dnsp_record_add(client, "example.org", "@", record, &error);
+        CHECK(error.code == DNSP_ERROR_NOT_SUPPORTED);
+        dnsp_record_update_ttl(client, "example.org", "@", record, 123, &error);
+        CHECK(error.code == DNSP_ERROR_NOT_SUPPORTED);
+        dnsp_record_rename_request request = {"example.org", "old", "new", record};
+        dnsp_record_rename_result result = dnsp_record_rename(client, &request, &error);
+        CHECK(error.code == DNSP_ERROR_NOT_SUPPORTED);
+        CHECK(result.add_new.state == DNSP_STEP_NOT_STARTED);
+        dnsp_record_free(record);
+    }
+    CHECK(mock.updates == 0 && mock.operations == 0);
+    talloc_free(client);
+}
+
+static void compound_stop(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_record *record = address_record();
+    dnsp_error error;
+    dnsp_record_rename_request request = {"example.org", "old", "new", record};
+
+    mock.fail_update = 1;
+    dnsp_record_rename_result result = dnsp_record_rename(client, &request, &error);
+    CHECK(error.code == DNSP_ERROR_ACCESS_DENIED);
+    CHECK(result.add_new.state == DNSP_STEP_FAILED);
+    CHECK(result.delete_old.state == DNSP_STEP_NOT_STARTED);
+    CHECK(mock.updates == 1);
+    mock.updates = 0;
+    mock.fail_update = 0;
+    mock.unknown_update = 1;
+    result = dnsp_record_rename(client, &request, &error);
+    CHECK(error.code == DNSP_ERROR_OUTCOME_UNKNOWN);
+    CHECK(result.add_new.state == DNSP_STEP_OUTCOME_UNKNOWN);
+    CHECK(result.delete_old.state == DNSP_STEP_NOT_STARTED);
+    CHECK(mock.updates == 1);
+
+    mock.updates = 0;
+    dnsp_address_ptr_request pair_request = {"example.org", "host", record, NULL};
+    dnsp_address_ptr_result pair = dnsp_address_ptr_create(client, &pair_request, &error);
+    CHECK(error.code == DNSP_ERROR_OUTCOME_UNKNOWN);
+    CHECK(pair.address.state == DNSP_STEP_OUTCOME_UNKNOWN);
+    CHECK(pair.ptr.state == DNSP_STEP_NOT_STARTED && mock.updates == 1);
+
+    mock.fail_operation = 1;
+    dnsp_zone_create_options create = {0};
+    create.name = "example.org";
+    dnsp_zone_create_result created = dnsp_zone_create(client, &create, &error);
+    CHECK(error.code == DNSP_ERROR_ACCESS_DENIED);
+    CHECK(created.create.state == DNSP_STEP_FAILED);
+    CHECK(created.configure_updates.state == DNSP_STEP_NOT_STARTED && mock.operations == 1);
+
+    dnsp_record_free(record);
+    talloc_free(client);
+}
+
+static void compound_partial(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_record *record = address_record();
+    dnsp_error error;
+    dnsp_record_rename_request rename = {"example.org", "old", "new", record};
+
+    mock.fail_update = 2;
+    dnsp_record_rename_result renamed = dnsp_record_rename(client, &rename, &error);
+    CHECK(error.code == DNSP_ERROR_PARTIAL_SUCCESS);
+    CHECK(renamed.add_new.state == DNSP_STEP_SUCCEEDED);
+    CHECK(renamed.delete_old.error.code == DNSP_ERROR_ACCESS_DENIED);
+    CHECK(mock.updates == 2);
+
+    mock.updates = 0;
+    dnsp_address_ptr_request request = {"example.org", "host", record, NULL};
+    dnsp_address_ptr_result pair = dnsp_address_ptr_create(client, &request, &error);
+    CHECK(error.code == DNSP_ERROR_PARTIAL_SUCCESS);
+    CHECK(pair.address.state == DNSP_STEP_SUCCEEDED && pair.ptr.state == DNSP_STEP_FAILED);
+    CHECK(pair.ptr.error.code == DNSP_ERROR_ACCESS_DENIED);
+    CHECK(mock.updates == 2);
+
+    mock.updates = 0;
+    mock.fail_update = 0;
+    mock.unknown_update = 2;
+    pair = dnsp_address_ptr_create(client, &request, &error);
+    CHECK(error.code == DNSP_ERROR_OUTCOME_UNKNOWN);
+    CHECK(pair.address.state == DNSP_STEP_SUCCEEDED);
+    CHECK(pair.ptr.state == DNSP_STEP_OUTCOME_UNKNOWN && mock.updates == 2);
+
+    mock.fail_operation = 2;
+    dnsp_zone_create_options create = {0};
+    create.name = "example.org";
+    dnsp_zone_create_result created = dnsp_zone_create(client, &create, &error);
+    CHECK(error.code == DNSP_ERROR_PARTIAL_SUCCESS);
+    CHECK(created.create.state == DNSP_STEP_SUCCEEDED);
+    CHECK(created.configure_updates.error.code == DNSP_ERROR_ACCESS_DENIED);
+    CHECK(mock.operations == 2);
+
+    dnsp_record_free(record);
+    talloc_free(client);
+}
+
 
 
 int main(int argc, char **argv)
@@ -374,6 +712,14 @@ int main(int argc, char **argv)
         {"conversions_encode", conversions_encode},
         {"conversions_decode", conversions_decode},
         {"malformed_rpc", malformed_rpc},
+        {"allocation_stability", allocation_stability},
+        {"allocation_failures", allocation_failures},
+        {"result_lifetime", result_lifetime},
+        {"malformed_lists", malformed_lists},
+        {"empty_results", empty_results},
+        {"unsupported_writes", unsupported_writes},
+        {"compound_stop", compound_stop},
+        {"compound_partial", compound_partial},
     };
 
     if (argc == 2) {
