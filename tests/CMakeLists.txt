@@ -26,6 +26,29 @@ foreach(case IN ITEMS session_expiration rpc_statuses server_statuses compound_s
     set_tests_properties(dnsp.error.${case} PROPERTIES LABELS "local;unit" TIMEOUT 20)
 endforeach()
 
+# Exercise real implementation code with deterministic RPC replies, not a DC.
+add_executable(dnsp_test_internal internal.c
+    "${PROJECT_SOURCE_DIR}/src/dnsp_name.c"
+    "${PROJECT_SOURCE_DIR}/src/dnsp_record_convert.c"
+    "${PROJECT_SOURCE_DIR}/src/dnsp_record.c"
+    "${PROJECT_SOURCE_DIR}/src/dnsp_result.c"
+    "${PROJECT_SOURCE_DIR}/src/dnsp_zone.c"
+    "${PROJECT_SOURCE_DIR}/src/dnsp_node.c"
+    "${PROJECT_SOURCE_DIR}/src/dnsp_error.c"
+)
+target_compile_features(dnsp_test_internal PRIVATE c_std_11)
+target_include_directories(dnsp_test_internal PRIVATE
+    "${PROJECT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/src"
+    "${PROJECT_SOURCE_DIR}/generated"
+)
+target_link_libraries(dnsp_test_internal PRIVATE PkgConfig::SAMBA "${DNSP_SAMBA_ERRORS_LIBRARY}")
+foreach(case IN ITEMS names_normalization names_owners names_reverse conversions_encode
+        conversions_decode malformed_rpc)
+    add_test(NAME dnsp.internal.${case} COMMAND dnsp_test_internal ${case})
+    set_tests_properties(dnsp.internal.${case} PROPERTIES LABELS "local;unit" TIMEOUT 20)
+endforeach()
+
 add_executable(dnsp_test_local local.cpp)
 target_compile_features(dnsp_test_local PRIVATE cxx_std_17)
 target_link_libraries(dnsp_test_local PRIVATE dnsp)
