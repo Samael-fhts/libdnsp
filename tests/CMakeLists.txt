@@ -54,6 +54,30 @@ foreach(case IN ITEMS names_normalization names_owners names_reverse conversions
     set_tests_properties(dnsp.internal.${case} PROPERTIES LABELS "local;unit" TIMEOUT 20)
 endforeach()
 
+# Real event-loop waiting, with generated send/recv replaced by local replies.
+add_executable(dnsp_tevent_baseline tevent_baseline.c)
+target_link_libraries(dnsp_tevent_baseline PRIVATE PkgConfig::SAMBA)
+
+add_executable(dnsp_test_rpc rpc.c
+    "${PROJECT_SOURCE_DIR}/src/dnsp_rpc.c"
+    "${PROJECT_SOURCE_DIR}/src/dnsp_error.c"
+)
+target_compile_features(dnsp_test_rpc PRIVATE c_std_11)
+target_include_directories(dnsp_test_rpc PRIVATE
+    "${PROJECT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/src"
+    "${PROJECT_SOURCE_DIR}/generated"
+)
+target_link_libraries(dnsp_test_rpc PRIVATE PkgConfig::SAMBA
+    "${DNSP_SAMBA_ERRORS_LIBRARY}" "${DNSP_TEVENT_UTIL_LIBRARY}")
+target_link_options(dnsp_test_rpc PRIVATE
+    "LINKER:--wrap=tevent_req_poll" "LINKER:--wrap=tevent_req_set_endtime")
+foreach(case IN ITEMS success read_timeout write_timeout send_failure loop_failure
+        timer_failure server_denial missing_zone)
+    add_test(NAME dnsp.rpc.${case} COMMAND dnsp_test_rpc ${case})
+    set_tests_properties(dnsp.rpc.${case} PROPERTIES LABELS "local;unit;rpc" TIMEOUT 20)
+endforeach()
+
 add_executable(dnsp_test_local local.cpp)
 target_compile_features(dnsp_test_local PRIVATE cxx_std_17)
 target_link_libraries(dnsp_test_local PRIVATE dnsp)
