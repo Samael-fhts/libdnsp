@@ -72,6 +72,15 @@ target_link_libraries(dnsp_test_rpc PRIVATE PkgConfig::SAMBA
     "${DNSP_SAMBA_ERRORS_LIBRARY}" "${DNSP_TEVENT_UTIL_LIBRARY}")
 target_link_options(dnsp_test_rpc PRIVATE
     "LINKER:--wrap=tevent_req_poll" "LINKER:--wrap=tevent_req_set_endtime")
+
+# Link-time wrapping needs object-file symbol boundaries. Distribution LTO
+# flags can otherwise discard wrappers before ld rewrites the references.
+# Keep LTO enabled for the shared library and the public consumer tests.
+foreach(target IN ITEMS dnsp_test_internal dnsp_test_rpc)
+    target_compile_options(${target} PRIVATE -fno-lto)
+    target_link_options(${target} PRIVATE -fno-lto)
+endforeach()
+
 foreach(case IN ITEMS success read_timeout write_timeout send_failure loop_failure
         timer_failure server_denial missing_zone)
     add_test(NAME dnsp.rpc.${case} COMMAND dnsp_test_rpc ${case})
