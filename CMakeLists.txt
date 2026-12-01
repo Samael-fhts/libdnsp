@@ -36,6 +36,15 @@ if(DNSP_BUILD_TESTS)
     if(NOT DNSP_BUILD_LIBRARY)
         message(FATAL_ERROR "DNSP_BUILD_TESTS requires DNSP_BUILD_LIBRARY")
     endif()
+
+    # CMake and CTest can be packaged separately. Building tests does not
+    # require the runner, but tell the user before they try to execute them.
+    if(NOT EXISTS "${CMAKE_CTEST_COMMAND}")
+        message(WARNING
+            "CTest executable is unavailable: ${CMAKE_CTEST_COMMAND}. "
+            "Tests can be built, but install CTest to run them (ALT: package ctest).")
+    endif()
+
     enable_language(CXX)
     enable_testing()
     add_subdirectory(tests)
