@@ -13,10 +13,6 @@ BuildRequires: ctest gcc-c++ pkgconfig
 BuildRequires: samba-devel libkrb5-devel
 BuildRequires: pkgconfig(ndr) >= 6.0.0
 
-# The private NDR ABI is not covered by Samba's public SONAMEs.
-%define samba_evr %(rpm -q --qf '%%{VERSION}-%%{RELEASE}' samba-common-libs 2>/dev/null || echo unknown)
-Requires: samba-common-libs = %samba_evr
-
 %description
 libdnsp provides a synchronous C API for managing DNS zones, nodes and
 resource records on Samba Active Directory domain controllers over MS-DNSP.
@@ -36,12 +32,9 @@ C and C++ applications using libdnsp.
 %setup
 
 %build
-test "%samba_evr" != unknown
-# Keep the installed lookup path to Samba's private NDR library.
 %cmake \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DCMAKE_INSTALL_LIBDIR=%_lib \
-    -DCMAKE_SKIP_INSTALL_RPATH:BOOL=OFF \
     -DDNSP_BUILD_TESTS=ON
 %cmake_build
 

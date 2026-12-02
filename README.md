@@ -28,7 +28,7 @@ ctest --test-dir build --output-on-failure
 ```
 
 Обычные тесты не требуют DC и не изменяют DNS. Во время выполнения нужны
-совместимые библиотеки Samba, включая приватную NDR-библиотеку, talloc, tevent
+совместимые публичные библиотеки Samba, talloc, tevent
 и Kerberos; CMake/CTest и development-пакеты не нужны.
 
 Подробности: [сборка, зависимости и проверка](TESTING.md).

@@ -20,15 +20,6 @@ find_library(DNSP_SAMBA_ERRORS_LIBRARY NAMES samba-errors
 find_package(Threads REQUIRED)
 pkg_check_modules(KRB5 REQUIRED IMPORTED_TARGET GLOBAL krb5)
 
-# ALT Samba provides the handwritten DNSSERVER helpers in this private library.
-# Its ABI is tied to the installed Samba build, not to our public API.
-find_library(DNSP_NDR_SAMBA_LIBRARY
-    NAMES ndr-samba-private-samba
-    HINTS ${SAMBA_LIBRARY_DIRS}
-    PATH_SUFFIXES samba
-    REQUIRED
-)
-
 add_library(dnsp SHARED
     dnsp_private.h
     dnsp_client.c
@@ -41,6 +32,7 @@ add_library(dnsp SHARED
     dnsp_error.c
     dnsp_rpc.c
     libdnsp.map
+    "${PROJECT_SOURCE_DIR}/samba/ndr/ndr_dnsserver.c"
     "${PROJECT_SOURCE_DIR}/generated/gen_ndr/ndr_dnsp.c"
     "${PROJECT_SOURCE_DIR}/generated/gen_ndr/ndr_dnsserver.c"
     "${PROJECT_SOURCE_DIR}/generated/gen_ndr/ndr_dnsserver_c.c"
@@ -54,11 +46,6 @@ set_target_properties(dnsp PROPERTIES
     C_EXTENSIONS YES
 )
 
-# The private dependency is outside the loader's default library directories.
-# Keep its directory after installation, not only in CMake's build-tree RPATH.
-get_filename_component(DNSP_SAMBA_PRIVATE_LIBRARY_DIR "${DNSP_NDR_SAMBA_LIBRARY}" DIRECTORY)
-set_property(TARGET dnsp APPEND PROPERTY INSTALL_RPATH "${DNSP_SAMBA_PRIVATE_LIBRARY_DIR}")
-
 target_include_directories(dnsp
     PUBLIC
         "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>"
@@ -70,7 +57,6 @@ target_include_directories(dnsp
 target_link_libraries(dnsp PRIVATE
     PkgConfig::SAMBA
     PkgConfig::KRB5
-    "${DNSP_NDR_SAMBA_LIBRARY}"
     "${DNSP_TEVENT_UTIL_LIBRARY}"
     "${DNSP_SAMBA_ERRORS_LIBRARY}"
     Threads::Threads
