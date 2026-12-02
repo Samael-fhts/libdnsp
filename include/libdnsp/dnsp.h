@@ -396,29 +396,92 @@ void dnsp_node_list_free(dnsp_node_list *nodes);
 
 /* Local RR objects: no RPC in create/set/get/free. */
 
-/** Validate/deep-copy a view into a new standalone owned record. No RPC.
- * Allows all nine readable types; representing NS/SOA locally is not a write.
+/**
+ * @brief Validate and deep-copy a value into a new local resource record.
+ *
+ * @param[in] view Required complete value description. type selects the active
+ *     data union member and must be A, AAAA, CNAME, MX, PTR, SRV, TXT, NS or
+ *     SOA from the DNSP_TYPE_* constants, not DNSP_TYPE_ALL. ttl_seconds is
+ *     the TTL in seconds, including zero if desired. Set the selected union
+ *     member's required strings/arrays; irrelevant members are not read.
+ *     A/AAAA require numeric addresses, not hostnames. Target names are
+ *     absolute using @ref dnsp_names conventions. TXT contains 1..255 ordered
+ *     parts, each 0..255 bytes; nonempty parts need data with no embedded NUL.
+ *     Input strings and arrays remain caller-owned and are deep-copied.
+ * @param[out] error Required writable status/diagnostic output. DNSP_OK on
+ *     success; DNSP_ERROR_INVALID_ARGUMENT for malformed data,
+ *     DNSP_ERROR_NOT_SUPPORTED for an unsupported type (including ALL), or
+ *     DNSP_ERROR_NO_MEMORY when copying/allocating the record fails.
+ * @return A new owned, mutable standalone record on success; NULL on failure.
+ *     Release with dnsp_record_free(). It does not depend on the input view
+ *     or any client/list lifetime.
+ *
+ * This is a local operation: no RPC is sent and no server record is created.
+ * Address strings and DNS targets are normalized in the copy. A record value
+ * contains neither its zone nor owner name; pass those to server operations.
+ * NS/SOA can be represented locally but cannot currently be written to the DC.
+ * @see dnsp_record_get, dnsp_record_set, dnsp_record_add
  */
 dnsp_record *dnsp_record_create(const dnsp_record_view *view, dnsp_error *error);
 
-/** Replace the full local value of a standalone mutable record. No RPC.
- * Deep-copies before releasing old storage; input may be this record's view.
- * Does not accept list-owned records, which are exposed as const.
+/**
+ * @brief Replace the entire value of a standalone local record.
+ *
+ * @param[in,out] record Required live, mutable record returned by
+ *     dnsp_record_create(). It remains caller-owned. A const record borrowed
+ *     from dnsp_record_list_get() is not eligible; do not cast away const.
+ * @param[in] view Required replacement value; the same type/data validation
+ *     and deep-copy rules as dnsp_record_create() apply. Input storage remains
+ *     caller-owned. It may be a view obtained from this same record.
+ * @param[out] error Required writable status/diagnostic output. DNSP_OK on
+ *     success; DNSP_ERROR_INVALID_ARGUMENT for an invalid record/value,
+ *     DNSP_ERROR_NOT_SUPPORTED for an unsupported type, or
+ *     DNSP_ERROR_NO_MEMORY for allocation failure.
+ *
+ * No RPC is sent. The replacement is copied before old storage is released,
+ * so a failed call preserves the old value and all its views. A successful
+ * call invalidates every previous view of record, even when the new value is
+ * equivalent; obtain a fresh view with dnsp_record_get(). The record handle
+ * itself remains valid. Updating this local object never updates server DNS.
  */
 void dnsp_record_set(dnsp_record *record,
                      const dnsp_record_view *view,
                      dnsp_error *error);
 
-/** Fill a complete shallow view of a standalone or list-owned record. No RPC.
- * out_view is required and cleared on failure. It may be on the stack;
- * strings/arrays still belong to record. Passing the view by pointer avoids
- * an aggregate containing a union in the function's return ABI.
+/**
+ * @brief Borrow a complete value view of a standalone or list-owned record.
+ *
+ * @param[in] record Required live record, either a standalone object or the
+ *     const entry returned by dnsp_record_list_get(). It is not modified.
+ * @param[out] out_view Required writable destination, for example a stack
+ *     variable. Receives the complete type, TTL and data on success; is
+ *     zero-initialized on failure when non-NULL. Its prior contents need no
+ *     initialization. This is a borrowed view, not an owning/deep copy.
+ * @param[out] error Required writable status/diagnostic output. DNSP_OK on
+ *     success; DNSP_ERROR_INVALID_ARGUMENT for NULL record or out_view.
+ *
+ * No allocation or RPC is performed. Strings and TXT arrays must not be
+ * modified or freed. For a standalone record they remain valid until
+ * dnsp_record_free() or a successful dnsp_record_set(); for a list entry,
+ * until its enclosing dnsp_record_list_free(). Copying out_view alone does
+ * not extend those lifetimes. To obtain an independent record, pass the
+ * successful view to dnsp_record_create().
  */
 void dnsp_record_get(const dnsp_record *record,
                      dnsp_record_view *out_view,
                      dnsp_error *error);
 
-/** Free only a standalone record, never a borrowed list entry. NULL allowed. */
+/**
+ * @brief Release a standalone local resource record and its value storage.
+ *
+ * @param[in] record Owned mutable object returned by dnsp_record_create(),
+ *     or NULL for no action. The object and all views borrowed from it become
+ *     invalid. Do not pass an entry borrowed from dnsp_record_list_get();
+ *     the enclosing list owns such entries and releases them together.
+ *
+ * Does not delete a server record or close a client. No error output is
+ * needed. Do not release the same standalone object twice.
+ */
 void dnsp_record_free(dnsp_record *record);
 
 
