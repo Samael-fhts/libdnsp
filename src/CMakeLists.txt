@@ -1,18 +1,4 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-find_package(PkgConfig REQUIRED)
-
-# Samba 4.22 uses libndr ABI 6; do not silently build with the older ABI 5 SDK.
-pkg_check_modules(SAMBA REQUIRED IMPORTED_TARGET GLOBAL
-    ndr>=6.0.0
-    ndr_nbt
-    dcerpc
-    samba-credentials
-    samba-hostconfig
-    samba-util
-    tevent
-    talloc
-)
-
 find_library(DNSP_TEVENT_UTIL_LIBRARY NAMES tevent-util
     HINTS ${SAMBA_LIBRARY_DIRS} REQUIRED)
 find_library(DNSP_SAMBA_ERRORS_LIBRARY NAMES samba-errors
@@ -33,10 +19,11 @@ add_library(dnsp SHARED
     dnsp_rpc.c
     libdnsp.map
     "${PROJECT_SOURCE_DIR}/samba/ndr/ndr_dnsserver.c"
-    "${PROJECT_SOURCE_DIR}/generated/gen_ndr/ndr_dnsp.c"
-    "${PROJECT_SOURCE_DIR}/generated/gen_ndr/ndr_dnsserver.c"
-    "${PROJECT_SOURCE_DIR}/generated/gen_ndr/ndr_dnsserver_c.c"
+    "${DNSP_GENERATED_DIR}/gen_ndr/ndr_dnsp.c"
+    "${DNSP_GENERATED_DIR}/gen_ndr/ndr_dnsserver.c"
+    "${DNSP_GENERATED_DIR}/gen_ndr/ndr_dnsserver_c.c"
 )
+add_dependencies(dnsp generate-ndr)
 
 set_target_properties(dnsp PROPERTIES
     VERSION "${PROJECT_VERSION}"
@@ -52,7 +39,7 @@ target_include_directories(dnsp
         "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
     PRIVATE
         "${PROJECT_SOURCE_DIR}"
-        "${PROJECT_SOURCE_DIR}/generated"
+        "${DNSP_GENERATED_DIR}"
 )
 target_link_libraries(dnsp PRIVATE
     PkgConfig::SAMBA

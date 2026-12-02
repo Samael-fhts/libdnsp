@@ -18,7 +18,7 @@ target_compile_features(dnsp_test_error PRIVATE c_std_11)
 target_include_directories(dnsp_test_error PRIVATE
     "${PROJECT_SOURCE_DIR}/include"
     "${PROJECT_SOURCE_DIR}/src"
-    "${PROJECT_SOURCE_DIR}/generated"
+    "${DNSP_GENERATED_DIR}"
 )
 target_link_libraries(dnsp_test_error PRIVATE PkgConfig::SAMBA "${DNSP_SAMBA_ERRORS_LIBRARY}")
 foreach(case IN ITEMS session_expiration rpc_statuses server_statuses compound_states message_bounds)
@@ -40,7 +40,7 @@ target_compile_features(dnsp_test_internal PRIVATE c_std_11)
 target_include_directories(dnsp_test_internal PRIVATE
     "${PROJECT_SOURCE_DIR}/include"
     "${PROJECT_SOURCE_DIR}/src"
-    "${PROJECT_SOURCE_DIR}/generated"
+    "${DNSP_GENERATED_DIR}"
 )
 target_link_libraries(dnsp_test_internal PRIVATE PkgConfig::SAMBA "${DNSP_SAMBA_ERRORS_LIBRARY}")
 target_link_options(dnsp_test_internal PRIVATE
@@ -66,12 +66,16 @@ target_compile_features(dnsp_test_rpc PRIVATE c_std_11)
 target_include_directories(dnsp_test_rpc PRIVATE
     "${PROJECT_SOURCE_DIR}/include"
     "${PROJECT_SOURCE_DIR}/src"
-    "${PROJECT_SOURCE_DIR}/generated"
+    "${DNSP_GENERATED_DIR}"
 )
 target_link_libraries(dnsp_test_rpc PRIVATE PkgConfig::SAMBA
     "${DNSP_SAMBA_ERRORS_LIBRARY}" "${DNSP_TEVENT_UTIL_LIBRARY}")
 target_link_options(dnsp_test_rpc PRIVATE
     "LINKER:--wrap=tevent_req_poll" "LINKER:--wrap=tevent_req_set_endtime")
+
+foreach(target IN ITEMS dnsp_test_error dnsp_test_internal dnsp_test_rpc)
+    add_dependencies(${target} generate-ndr)
+endforeach()
 
 # Link-time wrapping needs object-file symbol boundaries. Distribution LTO
 # flags can otherwise discard wrappers before ld rewrites the references.

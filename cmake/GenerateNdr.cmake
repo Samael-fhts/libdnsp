@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Script-mode entry point; no Samba development libraries are needed here.
-foreach(required PIDL_EXECUTABLE DNSP_SOURCE_DIR DNSP_OUTPUT_DIR DNSP_STAGE_DIR)
+foreach(required PIDL_EXECUTABLE DNSP_IDL_DIR DNSP_OUTPUT_DIR DNSP_STAGE_DIR)
     if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
         message(FATAL_ERROR "Missing ${required}")
     endif()
@@ -21,8 +21,8 @@ foreach(interface dnsp dnsserver)
     execute_process(
         COMMAND "${PIDL_EXECUTABLE}" ${arguments}
             --outputdir=gen_ndr
-            "--includedir=${DNSP_SOURCE_DIR}/samba/idl"
-            -- "${DNSP_SOURCE_DIR}/samba/idl/${interface}.idl"
+            "--includedir=${DNSP_IDL_DIR}"
+            -- "${DNSP_IDL_DIR}/${interface}.idl"
         WORKING_DIRECTORY "${DNSP_STAGE_DIR}"
         RESULT_VARIABLE result
         OUTPUT_VARIABLE output
@@ -30,7 +30,10 @@ foreach(interface dnsp dnsserver)
     )
     if(NOT result EQUAL 0)
         message(FATAL_ERROR
-            "PIDL failed for ${interface}. Use Samba PIDL 4.22 with its own Perl modules.\n"
+            "PIDL failed for ${interface} from ${DNSP_IDL_DIR}.\n"
+            "Generator: ${PIDL_EXECUTABLE}. Use a PIDL supporting this IDL and its matching Perl modules.\n"
+            "The 4.22 snapshot requires headerhelper support; older PIDL cannot parse it.\n"
+            "Set PIDL_EXECUTABLE explicitly; DNSP_IDL_VARIANT is an override for compatibility checks.\n"
             "${output}${errors}"
         )
     endif()

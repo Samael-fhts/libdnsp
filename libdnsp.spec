@@ -11,7 +11,8 @@ Source: %name-%version.tar
 BuildRequires: cmake >= 3.20
 BuildRequires: ctest gcc-c++ pkgconfig
 BuildRequires: samba-devel libkrb5-devel
-BuildRequires: pkgconfig(ndr) >= 6.0.0
+BuildRequires: samba-pidl >= 4.22
+BuildRequires: pkgconfig(ndr) >= 5.0.0
 
 %description
 libdnsp provides a synchronous C API for managing DNS zones, nodes and

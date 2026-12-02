@@ -8,6 +8,7 @@ unrelated crashes are not counted as successful assertion-based detections.
 
 import argparse
 import json
+import os
 from pathlib import Path
 import resource
 import shutil
@@ -65,11 +66,16 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="libdnsp-mutations-") as temporary:
         root = Path(temporary)
-        for name in ("src", "include", "generated", "samba", "cmake", "tests"):
+        for name in ("src", "include", "samba", "cmake", "tests"):
             shutil.copytree(ROOT / name, root / name)
         shutil.copy2(ROOT / "CMakeLists.txt", root / "CMakeLists.txt")
         configure = ["cmake", "-S", ".", "-B", "build", "-DDNSP_BUILD_TESTS=ON",
                      "-DCMAKE_BUILD_TYPE=Debug"]
+        # Preserve the selected installed generator without copying build output.
+        if os.environ.get("PIDL_EXECUTABLE"):
+            configure.append("-DPIDL_EXECUTABLE=" + os.environ["PIDL_EXECUTABLE"])
+        if os.environ.get("DNSP_IDL_VARIANT"):
+            configure.append("-DDNSP_IDL_VARIANT=" + os.environ["DNSP_IDL_VARIANT"])
         targets = ["cmake", "--build", "build", "--parallel", "2", "--target",
                    "dnsp_test_local", "dnsp_test_internal", "dnsp_test_error", "dnsp_test_rpc"]
         for command in (configure, targets):

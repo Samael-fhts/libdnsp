@@ -2,8 +2,7 @@
 # PIDL reports an internal version (0.02), not its Samba package version.
 find_program(PIDL_EXECUTABLE
     NAMES pidl
-    HINTS "$ENV{HOME}/.local/opt/samba-pidl/4.22.11-alt4/bin"
-    DOC "PIDL from Samba 4.22, with matching Perl modules"
+    DOC "Samba PIDL with matching Perl modules; must support the selected IDL snapshot"
 )
 
 include(FindPackageHandleStandardArgs)

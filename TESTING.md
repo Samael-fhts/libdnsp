@@ -2,13 +2,15 @@
 
 ## Зависимости и границы поддержки
 
-Обычная сборка использует готовые исходники из `generated/`; Perl/PIDL,
-Doxygen, Python, Check и подключение к DC для неё не требуются.
+Обычная сборка генерирует исходники из включённых IDL в `<build>/generated/`.
+Нужен Samba PIDL с его Perl-модулями. Doxygen, Python, Check и подключение к DC
+для сборки не требуются. Генератор не скачивает исходники и не пишет в source tree.
 
 | Назначение | Требования |
 |---|---|
 | Сборка библиотеки | CMake ≥ 3.20, C11-компилятор, make либо другой генератор CMake, pkg-config |
-| Samba SDK | `ndr >= 6.0.0`, `ndr_nbt`, `dcerpc`, `samba-credentials`, `samba-hostconfig`, `samba-util`, библиотеки `samba-errors`, `tevent-util` и приватная `ndr-samba-private-samba` |
+| Samba SDK | Samba ≥ 4.21, `ndr >= 5.0.0`, `ndr_nbt`, `dcerpc`, `samba-credentials`, `samba-hostconfig`, `samba-util`, библиотеки `samba-errors`, `tevent-util` |
+| Генерация | Samba PIDL с Perl-модулями; IDL 4.22 требует PIDL с поддержкой `headerhelper` (≥ 4.22) |
 | Прочие зависимости сборки | Development-файлы talloc, tevent, MIT Kerberos, поддержка pthreads |
 | Локальные тесты | Дополнительно C++17-компилятор и исполняемая программа `ctest` |
 | Дополнительный анализ | GCC/Clang с ASan/UBSan, Valgrind; Python 3 только для эксперимента с намеренными дефектами |
@@ -17,7 +19,7 @@ Doxygen, Python, Check и подключение к DC для неё не тре
 Для проверенного ALT p11 набор сборочных пакетов:
 
 ```sh
-apt-get install cmake make gcc gcc-c++ pkg-config samba-devel \
+apt-get install cmake make gcc gcc-c++ pkg-config samba-devel samba-pidl \
     libtalloc-devel libtevent-devel libkrb5-devel ctest
 ```
 
@@ -29,17 +31,51 @@ apt-get install cmake make gcc gcc-c++ pkg-config samba-devel \
 pkg-config --modversion ndr dcerpc samba-util talloc tevent krb5
 ```
 
-Базовая реализация привязана к Samba **4.22.11-alt4**. Число `ndr >= 6`
-само по себе не подтверждает совместимость: используется приватный ABI Samba.
-Не следует смешивать заголовки и библиотеки разных сборок. Старые SDK с ndr 5,
-Samba 4.23, другие архитектуры и Windows DNS Server пока не включены в
-подтверждённую этим аудитом матрицу. Состояние ADMC на другой системе не является
-автоматической гарантией возможности установить туда libdnsp.
+Проверенная runtime-база — Samba **4.22.11-alt4**. Не следует смешивать заголовки
+и библиотеки разных сборок. Прямая зависимость от приватной NDR-библиотеки
+устранена: рукописные DNS RPC-обработчики собираются из включённого C-файла.
+Внутренняя раскладка `composite_context` пока остаётся заимствованным контрактом.
+SDK 4.21, Samba 4.23, другие архитектуры и Windows DNS Server не включены в
+подтверждённую live-проверкой матрицу; наличие ветки генерации не равно проверке
+соответствующего SDK. Состояние ADMC на другой системе не является гарантией
+возможности установить туда libdnsp.
 
 Для нестандартного SDK задаются `PKG_CONFIG_PATH`/`PKG_CONFIG_SYSROOT_DIR` и пути
 библиотек согласно его устройству. Во время исполнения такой SDK также должен
-оставаться доступным. Установленная libdnsp сохраняет путь поиска RPATH/RUNPATH к каталогу
-найденной приватной NDR-библиотеки; перенос SDK требует отдельной настройки.
+оставаться доступным; перенос SDK требует отдельной настройки загрузчика.
+
+### Выбор IDL и PIDL
+
+При `DNSP_IDL_VARIANT=AUTO` (по умолчанию) CMake читает версию установленного
+SDK из `samba/version.h`: для 4.21 выбирает `samba/idl/4.21/` без `headerhelper`,
+для ≥ 4.22 — `samba/idl/4.22/` с этим атрибутом. Версии `samba-util.pc` и
+`pidl --version` не подходят для определения версии Samba.
+
+`pidl` ищется в PATH; другой установленный генератор можно указать явно:
+
+```sh
+cmake -S . -B build -DPIDL_EXECUTABLE=/path/to/matching/pidl
+```
+
+Новый SDK вместе со старым PIDL не заставляет CMake молча выбрать старый IDL:
+генерация завершится ошибкой с указанием входного каталога и генератора.
+Для ручного сравнения вариантов на одном SDK разрешён явный override:
+
+```sh
+cmake -S . -B build-idl421 -DDNSP_BUILD_TESTS=ON \
+    -DDNSP_IDL_VARIANT=4.21 -DPIDL_EXECUTABLE=/path/to/old/pidl
+cmake -S . -B build-idl422 -DDNSP_BUILD_TESTS=ON \
+    -DDNSP_IDL_VARIANT=4.22 -DPIDL_EXECUTABLE=/path/to/new/pidl
+```
+
+Остальные команды сборки и существующие тесты одинаковы. `generate-ndr` —
+зависимость библиотеки и внутренних тестовых целей. При изменении IDL,
+выбранного варианта или пути PIDL исходники генерируются заново; при повторной
+сборке без изменений генератор не запускается. Оба варианта должны использовать
+одинаковые согласованные заголовки и библиотеки SDK в пределах одной сборки.
+
+Скрипт существующих mutation-проверок также принимает `PIDL_EXECUTABLE` и
+`DNSP_IDL_VARIANT` через окружение для своих временных копий исходников.
 
 ## Обычный запуск
 
