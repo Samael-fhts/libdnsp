@@ -1,6 +1,6 @@
 # Заимствованные файлы Samba
 
-Версия: **Samba 4.22.11-alt4**, ALT p11.
+## Вариант IDL с headerhelper: Samba 4.22.11-alt4, ALT p11
 
 - Репозиторий: <https://git.altlinux.org/gears/s/samba.git>
 - Исходный ref: `v4.22.11-alt4`
@@ -12,17 +12,40 @@
 
 | Локальный файл | Путь в Samba | SHA256 |
 |---|---|---|
-| `idl/idl_types.h` | `librpc/idl/idl_types.h` | `43c86a61eda1e8e2cabdb713e2aee159790d49207b0487828f632206cc994f89` |
-| `idl/misc.idl` | `librpc/idl/misc.idl` | `cddb591e9ae751c9500154b542b1221be44d228f966e5874f373d59621eaf63b` |
-| `idl/dnsp.idl` | `librpc/idl/dnsp.idl` | `03e3c8531c39494bd0a087d520f3e2875ad612eef4e0d9cd234e5bc98a914485` |
-| `idl/dnsserver.idl` | `librpc/idl/dnsserver.idl` | `9be3ec59e518029504c8688cbc706eb66ff3942ec75ab609e03bf085e28f85c1` |
+| `idl/4.22/idl_types.h` | `librpc/idl/idl_types.h` | `43c86a61eda1e8e2cabdb713e2aee159790d49207b0487828f632206cc994f89` |
+| `idl/4.22/misc.idl` | `librpc/idl/misc.idl` | `cddb591e9ae751c9500154b542b1221be44d228f966e5874f373d59621eaf63b` |
+| `idl/4.22/dnsp.idl` | `librpc/idl/dnsp.idl` | `03e3c8531c39494bd0a087d520f3e2875ad612eef4e0d9cd234e5bc98a914485` |
+| `idl/4.22/dnsserver.idl` | `librpc/idl/dnsserver.idl` | `9be3ec59e518029504c8688cbc706eb66ff3942ec75ab609e03bf085e28f85c1` |
 | `ndr/ndr_dnsp.h` | `librpc/ndr/ndr_dnsp.h` | `6ce6e3e219c553124ff0f644d9efac7ab45dca6da8e7ba550afe624cd1aab282` |
 | `ndr/ndr_dnsserver.h` | `librpc/ndr/ndr_dnsserver.h` | `08f970755b9c1141c76c873c64e012bf16afd56e6561b90af9395179a337d0c4` |
+
+## Вариант IDL без headerhelper: upstream Samba 4.21.10
+
+- Репозиторий: <https://github.com/samba-team/samba>
+- Tag: `samba-4.21.10`.
+- Commit: `63a935cbc8fd6a30949bf48ba957f7f97a80ab57`.
+- Все четыре файла импортированы без изменения содержимого из `librpc/idl/`.
+
+| Локальный файл | SHA256 |
+|---|---|
+| `idl/4.21/dnsp.idl` | `167aaa7ecc4ebada2ad1c71f2bd859d52257a097cc6c15c9417ca1a962e1c049` |
+| `idl/4.21/dnsserver.idl` | `9be3ec59e518029504c8688cbc706eb66ff3942ec75ab609e03bf085e28f85c1` |
+| `idl/4.21/misc.idl` | `d3244ca01a0cc40ed7fdd64969db78bbcdd4959b83e53f638915a366810ff1c8` |
+| `idl/4.21/idl_types.h` | `43c86a61eda1e8e2cabdb713e2aee159790d49207b0487828f632206cc994f89` |
+
+`dnsserver.idl` и `idl_types.h` совпадают между вариантами; `dnsp.idl`
+отличается только `headerhelper`. В `misc.idl` также отличается наличие
+`KRB5_EDATA_NTSTATUS`, поэтому ранний вариант сохранён целиком, а не получен
+удалением одной строки из нового.
+
+## Рукописные обработчики и внутренние объявления
 
 `ndr/ndr_dnsserver.c` заимствован из upstream Samba **4.22.11**,
 `librpc/ndr/ndr_dnsserver.c`, tag `samba-4.22.11`, commit
 `2750ed68433690b5f72c54ae54226e89ee1b9d74`. Включения адаптированы к публичному
 SDK и локальным generated-заголовкам; форматирование — к стилю проекта.
+SHA256 исходного upstream-файла:
+`481ce7783fdf229be45ddf95f32df1ecc38b698edd5eea91d4eca5263b24aec8`.
 Алгоритмы кодирования/разбора не изменены; лицензия и исходные уведомления
 сохранены. Эти четыре функции разбирают массив узлов и строки TXT до конца
 ограниченного NDR-буфера: PIDL намеренно не генерирует их реализации.
