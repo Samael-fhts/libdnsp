@@ -369,27 +369,76 @@ void dnsp_zone_delete(dnsp_client *client,
  * without a trailing dot, and @ for the zone apex. Root . is distinct from @.
  */
 
-/** Enumerate immediate children, including intermediate names without RRs.
- * parent_name == "@" starts at the zone apex. The owned result is independent
- * of the client. Walk successive parents to traverse the complete zone tree.
- * A valid leaf gives an empty list; an absent parent gives NODE_NOT_FOUND.
+/**
+ * @brief Read the immediate children of one node in a zone's DNS tree.
+ *
+ * @param[in] client Required open client for the selected DC; borrowed.
+ * @param[in] zone_name Required nonempty containing zone name; an optional
+ *     final dot is accepted. See @ref dnsp_names.
+ * @param[in] parent_name Required name of the node whose children are wanted.
+ *     Use "@" for the zone apex, a zone-relative name such as "_tcp", or an
+ *     absolute in-zone name. NULL/empty does not mean the apex. Returned child
+ *     names are relative to the zone: a child of "_tcp" can be "_ldap._tcp".
+ * @param[out] error Required writable status/diagnostic output. DNSP_OK on
+ *     success; DNSP_ERROR_NODE_NOT_FOUND for an absent parent,
+ *     DNSP_ERROR_ZONE_NOT_FOUND for a missing zone, or another validation,
+ *     allocation, decoding or RPC/server error.
+ * @return An owned node-list snapshot, including a non-NULL empty list for a
+ *     valid leaf; NULL on failure. Release with dnsp_node_list_free(). The
+ *     result and its views survive closing the client.
+ *
+ * This is a read-only network operation, not recursive enumeration. It can
+ * include intermediate names with children but no records of their own.
+ * has_records and has_children describe each returned child; additional reads
+ * may be needed to obtain these flags, so this is not an atomic tree snapshot.
+ * Call again for individual children to traverse deeper levels. To read a
+ * node's own records, use dnsp_records_list(), not this function.
+ * @see dnsp_node_list_count, dnsp_node_list_get
  */
 dnsp_node_list *dnsp_nodes_list(dnsp_client *client,
                                 const char *zone_name,
                                 const char *parent_name,
                                 dnsp_error *error);
 
-/** Number of child names; returns zero for NULL. */
+/**
+ * @brief Get the number of children in a node-list snapshot.
+ *
+ * @param[in] nodes Node list returned by dnsp_nodes_list(), or NULL.
+ * @return The number of entries, or zero when nodes is NULL. Check the
+ *     list-producing call's error output to distinguish failure from an
+ *     existing parent with no children.
+ *
+ * No allocation or RPC is performed; the list is not modified.
+ */
 size_t dnsp_node_list_count(const dnsp_node_list *nodes);
 
-/** Return a zero-based child view by value; strings belong to nodes.
- * An invalid index sets error->code to INVALID_ARGUMENT and returns a zero view.
+/**
+ * @brief Borrow information about one child in a node list.
+ *
+ * @param[in] nodes Required live node-list snapshot from dnsp_nodes_list().
+ * @param[in] index Zero-based index, less than dnsp_node_list_count(nodes).
+ * @param[out] error Required writable status/diagnostic output. DNSP_OK on
+ *     success; DNSP_ERROR_INVALID_ARGUMENT for NULL nodes or an invalid index.
+ * @return A shallow dnsp_node_info view by value, or a zero-initialized view
+ *     on failure. name is relative to the zone, not the enumerated parent;
+ *     its read-only string belongs to nodes and is valid until
+ *     dnsp_node_list_free(nodes). has_records/has_children are 0/1 predicates.
+ *
+ * No allocation, RPC or refresh is performed. Do not free the borrowed name.
  */
 dnsp_node_info dnsp_node_list_get(const dnsp_node_list *nodes,
                                   size_t index,
                                   dnsp_error *error);
 
-/** Release a child-name list and its borrowed strings; NULL is allowed. */
+/**
+ * @brief Release a node-list snapshot and its borrowed names.
+ *
+ * @param[in] nodes Owned result of dnsp_nodes_list(), or NULL for no action.
+ *     A non-NULL list and every name borrowed from it become invalid.
+ *
+ * Does not delete server nodes, free other snapshots or close the client.
+ * No error output is needed. Do not release the same list twice.
+ */
 void dnsp_node_list_free(dnsp_node_list *nodes);
 
 
@@ -494,11 +543,34 @@ void dnsp_record_free(dnsp_record *record);
  * TTL and rename) set error->code to NOT_SUPPORTED before sending any request.
  */
 
-/** Read one owner's records, filtered by one type or DNSP_TYPE_ALL.
- * Returns an owned snapshot independent of the client. This is not recursive
- * enumeration. A present owner with no matching records gives an empty list;
- * an absent owner gives NODE_NOT_FOUND. Unsupported RR decoding is reported
- * as NOT_SUPPORTED, never silently omitted from an ALL result.
+/**
+ * @brief Read the records of one owner, optionally filtering by record type.
+ *
+ * @param[in] client Required open client for the selected DC; borrowed.
+ * @param[in] zone_name Required nonempty containing zone name; an optional
+ *     final dot is accepted. See @ref dnsp_names.
+ * @param[in] owner_name Required record owner: "@" for the zone apex, a
+ *     zone-relative name, or an absolute in-zone name. NULL/empty does not
+ *     select the apex. No records of child owners are included.
+ * @param[in] type One supported DNSP_TYPE_* value (A, AAAA, CNAME, MX, PTR,
+ *     SRV, TXT, NS or SOA), or DNSP_TYPE_ALL for all returned record types.
+ *     This is a single type/filter, not a bitmask.
+ * @param[out] error Required writable status/diagnostic output. DNSP_OK on
+ *     success; DNSP_ERROR_INVALID_ARGUMENT for invalid inputs/filter,
+ *     DNSP_ERROR_NODE_NOT_FOUND for an absent owner,
+ *     DNSP_ERROR_ZONE_NOT_FOUND for a missing zone,
+ *     DNSP_ERROR_NOT_SUPPORTED when a returned RR cannot be decoded, or
+ *     another allocation/RPC/server error.
+ * @return An owned record-list snapshot, including a non-NULL empty list
+ *     when an existing owner has no matching records; NULL on failure.
+ *     Release with dnsp_record_list_free(). The list and its entries remain
+ *     valid after subsequent RPC calls and closing the client.
+ *
+ * Performs read-only network I/O; this is not recursive enumeration. The
+ * result does not track later server edits. Unsupported records are not
+ * silently skipped in an ALL result: the call fails rather than returning
+ * a successful but incomplete snapshot.
+ * @see dnsp_record_list_count, dnsp_record_list_get, dnsp_record_get
  */
 dnsp_record_list *dnsp_records_list(dnsp_client *client,
                                     const char *zone_name,
@@ -506,33 +578,111 @@ dnsp_record_list *dnsp_records_list(dnsp_client *client,
                                     dnsp_record_type type,
                                     dnsp_error *error);
 
-/** Number of RRs in a result; returns zero for NULL. */
+/**
+ * @brief Get the number of records in a record-list snapshot.
+ *
+ * @param[in] records Record list returned by dnsp_records_list(), or NULL.
+ * @return The number of records, or zero when records is NULL. Check the
+ *     list-producing call's error output to distinguish a failed call from
+ *     a successful empty filtered result.
+ *
+ * No allocation or RPC is performed; the list is not modified.
+ */
 size_t dnsp_record_list_count(const dnsp_record_list *records);
 
-/** Borrow a const record at a zero-based index. No allocation or RPC.
- * The record is valid until records is freed; do not set/free it separately.
- * An invalid index sets error->code to INVALID_ARGUMENT and returns NULL.
+/**
+ * @brief Borrow one read-only record from a record-list snapshot.
+ *
+ * @param[in] records Required live snapshot returned by dnsp_records_list().
+ * @param[in] index Zero-based index, less than dnsp_record_list_count(records).
+ * @param[out] error Required writable status/diagnostic output. DNSP_OK on
+ *     success; DNSP_ERROR_INVALID_ARGUMENT for NULL records or an invalid index.
+ * @return A borrowed const record on success, NULL on failure. The enclosing
+ *     list owns it; it remains valid until dnsp_record_list_free(records).
+ *     Do not modify it with dnsp_record_set(), free it with dnsp_record_free()
+ *     or cast away const. Use dnsp_record_get() to inspect its value.
+ *
+ * No allocation or RPC is performed. The record may be passed to server
+ * operations taking const dnsp_record pointers while the list remains alive.
+ * For an independently owned mutable copy, get its view and pass that view
+ * to dnsp_record_create().
  */
 const dnsp_record *dnsp_record_list_get(const dnsp_record_list *records,
                                         size_t index,
                                         dnsp_error *error);
 
-/** Release the list, all records and their views; NULL is allowed. */
+/**
+ * @brief Release a record-list snapshot and all records owned by it.
+ *
+ * @param[in] records Owned result of dnsp_records_list(), or NULL for no
+ *     action. Every entry pointer and every string/TXT array borrowed from
+ *     this list becomes invalid when the list is released.
+ *
+ * Does not delete server records, close the client or free independently
+ * created copies. No error output is needed. Do not release the same list twice.
+ */
 void dnsp_record_list_free(dnsp_record_list *records);
 
-/** Add one RR. Does not create PTR or modify other local record objects. */
+/**
+ * @brief Add one resource record at the selected owner on the DC.
+ *
+ * @param[in] client Required open client with DNS-write permission; borrowed.
+ * @param[in] zone_name Required nonempty existing zone name, with an optional
+ *     final dot. No zone is created implicitly.
+ * @param[in] owner_name Required owner: "@", a relative name, or an absolute
+ *     in-zone name, following @ref dnsp_names. Not the record's target name.
+ * @param[in] record Required live standalone or list-owned record to add.
+ *     Type, data and TTL are taken from its value; supported write types are
+ *     A, AAAA, CNAME, MX, PTR, SRV and TXT. The function borrows the object
+ *     through return, never takes ownership and does not change it.
+ * @param[out] error Required writable status/diagnostic output. DNSP_OK means
+ *     the server confirmed the request. Relevant failures include
+ *     DNSP_ERROR_ALREADY_EXISTS for a duplicate/conflict,
+ *     DNSP_ERROR_NOT_SUPPORTED for NS/SOA editing and
+ *     DNSP_ERROR_OUTCOME_UNKNOWN for an inconclusive write. Other validation,
+ *     allocation, permission and RPC/server errors are possible.
+ *
+ * Performs a server write. Does not automatically add a PTR for an address,
+ * update aliases or refresh existing local snapshots.
+ * @warning Do not blindly retry DNSP_ERROR_OUTCOME_UNKNOWN; read server state
+ *     first. The library does not provide general rollback for server writes.
+ * @see dnsp_address_ptr_create, dnsp_record_update, dnsp_record_delete
+ */
 void dnsp_record_add(dnsp_client *client,
                      const char *zone_name,
                      const char *owner_name,
                      const dnsp_record *record,
                      dnsp_error *error);
 
-/** Replace one RR identified by old_record with new_record at the same owner.
- * Sends both values to the server; does not implement a separate delete/add
- * sequence or mutate either local value. Old data identifies the RR, not a
- * version token: this is no guarantee against concurrent edits or TTL changes.
- * NS/SOA editing uses this same function, but its implementation is pending:
- * it currently returns NOT_SUPPORTED without RPC or changes to local records.
+/**
+ * @brief Replace one server resource record at the same owner name.
+ *
+ * @param[in] client Required open client with DNS-write permission; borrowed.
+ * @param[in] zone_name Required nonempty existing zone name, with an optional
+ *     final dot. See @ref dnsp_names.
+ * @param[in] owner_name Required owner of both old and replacement records:
+ *     "@", a relative name, or an absolute in-zone name. To change the owner,
+ *     use dnsp_record_rename() instead.
+ * @param[in] old_record Required live standalone or list-owned value describing
+ *     the RR to remove. It is sent as the server's deletion selector, not as
+ *     an optimistic-lock/version token. Borrowed, not modified or freed.
+ * @param[in] new_record Required live replacement value, including the desired
+ *     data and TTL. Borrowed, not modified or freed. Both values must have
+ *     supported server-write types (A, AAAA, CNAME, MX, PTR, SRV or TXT).
+ * @param[out] error Required writable status/diagnostic output. DNSP_OK means
+ *     the server confirmed the request. Relevant failures include a missing
+ *     old record, duplicate/conflicting replacement, access restrictions,
+ *     DNSP_ERROR_NOT_SUPPORTED for NS/SOA and
+ *     DNSP_ERROR_OUTCOME_UNKNOWN for an inconclusive write. Local validation,
+ *     allocation and other RPC/server errors are also possible.
+ *
+ * Sends old and new values in one update RPC, not two independent delete/add
+ * requests. This does not promise a general transaction or protection against
+ * concurrent edits/TTL changes. Neither local record nor any previously read
+ * snapshot is updated. Related PTR/alias records are not rewritten.
+ * NS/SOA editing is rejected before a write request is sent.
+ * @warning Reconcile an uncertain outcome before retrying.
+ * @see dnsp_record_update_ttl, dnsp_record_rename
  */
 void dnsp_record_update(dnsp_client *client,
                         const char *zone_name,
@@ -541,8 +691,31 @@ void dnsp_record_update(dnsp_client *client,
                         const dnsp_record *new_record,
                         dnsp_error *error);
 
-/** Delete one matching RR, not its entire RRset/subtree; no PTR cleanup.
- * Server deletion of a node's last RR may remove the stored node itself.
+/**
+ * @brief Delete one matching resource record from the DC.
+ *
+ * @param[in] client Required open client with DNS-write permission; borrowed.
+ * @param[in] zone_name Required nonempty existing zone name, with an optional
+ *     final dot. See @ref dnsp_names.
+ * @param[in] owner_name Required owner of the record to delete: "@", a relative
+ *     name, or an absolute in-zone name. Not an instruction to delete a subtree.
+ * @param[in] record Required live standalone or list-owned RR value used to
+ *     select the server record. Supported types are A, AAAA, CNAME, MX, PTR,
+ *     SRV and TXT. The local object is borrowed and remains unchanged/owned
+ *     by its original owner even when server deletion succeeds.
+ * @param[out] error Required writable status/diagnostic output. DNSP_OK means
+ *     the server confirmed the request. Relevant failures include
+ *     DNSP_ERROR_RECORD_NOT_FOUND, DNSP_ERROR_NODE_NOT_FOUND,
+ *     DNSP_ERROR_ZONE_NOT_FOUND, DNSP_ERROR_ACCESS_DENIED,
+ *     DNSP_ERROR_NOT_SUPPORTED for NS/SOA and
+ *     DNSP_ERROR_OUTCOME_UNKNOWN for an inconclusive write. Other local and
+ *     RPC/server errors are possible.
+ *
+ * Deletes one RR, not every record of that type, the whole owner or a subtree.
+ * Does not remove a related PTR or invalidate local snapshots. Deleting a
+ * node's last stored record can cause the server to remove that node itself.
+ * @warning Destructive server operation with no confirmation or automatic
+ *     rollback. Reconcile an uncertain outcome before retrying.
  */
 void dnsp_record_delete(dnsp_client *client,
                         const char *zone_name,
@@ -550,9 +723,31 @@ void dnsp_record_delete(dnsp_client *client,
                         const dnsp_record *record,
                         dnsp_error *error);
 
-/** Change the server TTL of one matching RR, leaving its data unchanged.
- * Does not change this local snapshot or update all RRs in the RRset.
- * The application is responsible for RRset-wide TTL consistency.
+/**
+ * @brief Change the TTL of one matching server record without changing its data.
+ *
+ * @param[in] client Required open client with DNS-write permission; borrowed.
+ * @param[in] zone_name Required nonempty existing zone name, with an optional
+ *     final dot. See @ref dnsp_names.
+ * @param[in] owner_name Required record owner: "@", a relative name, or an
+ *     absolute in-zone name.
+ * @param[in] record Required live standalone or list-owned value selecting
+ *     the RR. Its type/data identify what is being updated; the local value,
+ *     including its old TTL, remains unchanged. Supported write types are
+ *     A, AAAA, CNAME, MX, PTR, SRV and TXT. Ownership is not transferred.
+ * @param[in] ttl_seconds New TTL in seconds, not milliseconds. Zero is passed
+ *     as a real TTL, not as a request to use a default. Server policy may
+ *     further restrict accepted values.
+ * @param[out] error Required writable status/diagnostic output. DNSP_OK means
+ *     the server confirmed the request. Relevant failures include a missing
+ *     record/owner/zone, access restrictions, DNSP_ERROR_NOT_SUPPORTED for
+ *     NS/SOA and DNSP_ERROR_OUTCOME_UNKNOWN for an inconclusive write. Other
+ *     local and RPC/server errors are possible.
+ *
+ * Sends the old RR and a copy with the new TTL in one update RPC. It does not
+ * update all records in the RRset, change the SOA minimum TTL, refresh a local
+ * snapshot or adjust a related PTR. The application is responsible for
+ * RRset-wide TTL consistency and for reconciling uncertain write outcomes.
  */
 void dnsp_record_update_ttl(dnsp_client *client,
                             const char *zone_name,
@@ -565,21 +760,89 @@ void dnsp_record_update_ttl(dnsp_client *client,
 
 /* Compound writes, with named per-step results. */
 
-/** Add at the new owner, then delete at the old owner; return the step report.
- * Prevalidate inputs; never delete the old RR if the add fails/is uncertain.
- * If deletion fails after successful add, keep both and report partial success.
- * There is no automatic rollback or update of related PTR/alias records.
+/**
+ * @brief Move one RR to a different owner by adding first, then deleting.
+ *
+ * @param[in] client Required open client with DNS-write permission; borrowed.
+ * @param[in] request Required description. zone_name selects one existing
+ *     zone; old_owner_name and new_owner_name use @ref dnsp_names conventions
+ *     and must identify different owners after normalization. record is a
+ *     required live standalone or list-owned RR of a supported write type
+ *     (A, AAAA, CNAME, MX, PTR, SRV or TXT). The same data and TTL are used at
+ *     the new owner. All description fields and the record are borrowed until
+ *     return; no local object is changed or taken into library ownership.
+ * @param[out] error Required writable overall status/diagnostic output.
+ *     DNSP_OK means both writes succeeded. Validation/preflight errors leave
+ *     both steps unstarted; DNSP_ERROR_RECORD_NOT_FOUND means the selected
+ *     old value was not found during preflight. A definite delete failure
+ *     after a successful add gives DNSP_ERROR_PARTIAL_SUCCESS; an uncertain
+ *     write gives DNSP_ERROR_OUTCOME_UNKNOWN. Other read/write errors can
+ *     occur; inspect the returned per-step errors for the specific cause.
+ * @return A pointer-free report by value: add_new describes adding at the new
+ *     owner; delete_old describes removing the old RR. Returned on both
+ *     success and failure; requires no release. Unattempted steps have state
+ *     DNSP_STEP_NOT_STARTED.
+ *
+ * Reads the old owner's records before writing to check that the selected
+ * type/data still exist; TTL is not part of this local comparison. This read
+ * is not a lock and cannot prevent concurrent edits. It then adds the new RR
+ * and deletes the old RR only after a confirmed successful add. If the add
+ * fails or its outcome is uncertain, deletion is not attempted. If deletion
+ * definitely fails after adding, the new RR is not rolled back; both copies
+ * may remain on the server.
+ *
+ * @warning This is not an atomic node/subtree rename. Other records at the
+ *     owner, aliases and related PTRs are not moved or rewritten. Local
+ *     snapshots are not refreshed. Reconcile partial/uncertain results before
+ *     retrying. NS/SOA editing is rejected before any write request.
+ * @see dnsp_record_rename_request, dnsp_record_rename_result
  */
 dnsp_record_rename_result dnsp_record_rename(
     dnsp_client *client,
     const dnsp_record_rename_request *request,
     dnsp_error *error);
 
-/** Create an address RR, then its PTR; return both step outcomes by value.
- * Preflight zone lookup/validation happens before either write; this does not
- * lock zones. On address failure/uncertain outcome, do not attempt PTR. On PTR
- * failure leave the address RR in place; report each step independently.
- * Read-back/refresh, retries and user confirmation remain with the application.
+/**
+ * @brief Add an A/AAAA record, then add its corresponding reverse PTR record.
+ *
+ * @param[in] client Required open client for the DC that hosts both existing
+ *     zones. Its credentials need write permission in each zone. Borrowed.
+ * @param[in] request Required description. zone_name selects the existing
+ *     address-record zone; owner_name is its owner using @ref dnsp_names
+ *     conventions, including "@" for the apex. address_record is a required
+ *     live standalone or list-owned A or AAAA value containing the numeric
+ *     IP address and TTL. reverse_zone_name may be NULL to select the most
+ *     specific existing reverse zone on this DC that contains the reversed
+ *     address name. Otherwise it must name an existing reverse zone containing
+ *     that name; an empty string does not request automatic selection. All
+ *     input storage remains caller-owned and is borrowed through return.
+ * @param[out] error Required writable overall status/diagnostic output.
+ *     DNSP_OK means both writes succeeded. Validation/zone-selection errors
+ *     occur before either write; no matching reverse zone gives
+ *     DNSP_ERROR_ZONE_NOT_FOUND. A definite PTR failure after a successful
+ *     address add gives DNSP_ERROR_PARTIAL_SUCCESS; an uncertain write gives
+ *     DNSP_ERROR_OUTCOME_UNKNOWN. Inspect each step's error for its specific
+ *     cause (such as DNSP_ERROR_ALREADY_EXISTS for a duplicate/conflict).
+ * @return A pointer-free report by value: address describes adding the A/AAAA
+ *     RR; ptr describes adding the PTR. Returned even on failure; requires no
+ *     release. Unattempted steps have state DNSP_STEP_NOT_STARTED.
+ *
+ * Validates inputs, reads both zone descriptions and constructs the PTR
+ * before writing. No zone is created automatically. For IPv4 it uses the
+ * conventional reversed-octet in-addr.arpa name; for IPv6, the reversed-nibble
+ * ip6.arpa name. Special classless reverse delegations are not promised.
+ * The PTR target is the absolute address-record owner (not the IP address),
+ * and the PTR TTL is copied from address_record.
+ *
+ * The address is added first. If that write fails or is uncertain, no PTR
+ * write is attempted. If the PTR fails after a confirmed address add, the
+ * address remains: there is no automatic rollback or replacement of a
+ * conflicting PTR. Preflight reads do not lock zones against concurrent edits.
+ *
+ * @warning This is not an atomic two-zone transaction. The caller must handle
+ *     partial/uncertain outcomes, read back state, refresh local snapshots and
+ *     decide whether retrying or cleanup is appropriate.
+ * @see dnsp_address_ptr_request, dnsp_address_ptr_result
  */
 dnsp_address_ptr_result dnsp_address_ptr_create(
     dnsp_client *client,
