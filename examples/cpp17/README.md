@@ -11,10 +11,15 @@
 | `local_records.cpp` | Создание всех семи записываемых типов RR, deep copy, move, view, локальное изменение TTL и исключения | Нет / нет |
 | `read_dns.cpp` | Клиент, список зон, свойства зоны, дети узла, записи; сохранение данных после закрытия клиента | Чтение / нет |
 | `write_dns.cpp` | Создание новой зоны, add/read/update TTL/update data/rename/delete записей, удаление зоны | Только с `--write`, в новой `*.invalid` зоне |
+| **`qt_local_records.cpp`** | **Qt**-значения, RAII-запись, независимая копия для UI, точные байты TXT | Нет / нет |
+| **`qt_read_dns.cpp`** | То же чтение через **QtConcurrent**, возврат Qt-значений в основной поток | Чтение / нет |
+| **`qt_values.hpp`** | **Qt**-адаптация: `QString`, `QList`, `QByteArray`; значения без borrowed pointers | Сам по себе ничего не выполняет |
 | `dnsp_raii.hpp` | RAII-классы, общие для обычного C++ и Qt-примера | Соединение/запросы только при явном вызове |
 | `record_output.hpp` | Вывод всех девяти читаемых типов RR, включая read-only NS/SOA | Нет |
 
 Сначала прочитайте и запустите `local_records.cpp`, затем `read_dns.cpp`.
+Для приложения на Qt начните с **`qt_read_dns.cpp`**, не переносите синхронные
+вызовы из обычного примера в UI-поток.
 
 ## Сборка без Qt
 
@@ -38,6 +43,24 @@ cmake --build build/cpp17 --parallel
 и совместимый PIDL; см. [TESTING.md](../../TESTING.md). При несовпадающих версиях
 SDK/PIDL укажите `-DPIDL_EXECUTABLE=/path/to/matching/pidl` при её конфигурации.
 
+## Сборка Qt-примера
+
+Qt — **необязательная зависимость только примера**. Включение флага не меняет
+библиотеку и не требует QtWidgets, QML, `moc` или дополнительных CTest-тестов.
+
+```sh
+cmake -S examples/cpp17 -B build/cpp17-qt6 \
+    -DCMAKE_PREFIX_PATH="$PWD/build/cpp17-prefix" \
+    -DDNSP_EXAMPLES_BUILD_QT=ON -DDNSP_EXAMPLES_QT_MAJOR=6
+cmake --build build/cpp17-qt6 --parallel
+```
+
+Для Qt 5 используйте отдельный build-каталог и `-DDNSP_EXAMPLES_QT_MAJOR=5`.
+Нужны development-пакеты QtCore и QtConcurrent выбранной версии.
+Обычные C++-примеры при этом тоже собираются. Имя Qt-программы:
+**`dnsp_qt_read_dns`**. Для начала можно без DC запустить
+**`dnsp_qt_local_records`** из того же build-каталога.
+
 ## Запуск чтения
 
 Сначала получите билет отдельно от приложения. Пример не принимает пароль,
@@ -49,6 +72,7 @@ CCACHE="FILE:${XDG_RUNTIME_DIR:?}/libdnsp-example-$$.ccache"
 kinit -c "$CCACHE" user@EXAMPLE.ORG
 
 ./build/cpp17/dnsp_cpp17_read_dns dc.example.org "$CCACHE" example.org @
+./build/cpp17-qt6/dnsp_qt_read_dns dc.example.org "$CCACHE" example.org @
 
 # Run this even if the example fails.
 kdestroy -c "$CCACHE"
@@ -186,6 +210,16 @@ OUTCOME_UNKNOWN. Проверка отсутствия зоны перед со�
 
 ## Что важно именно для Qt
 
+`qt_read_dns.cpp` использует `QCoreApplication`, но схема такая же для Widgets:
+
+1. В основном потоке копируются входные `QString` в задачу `QtConcurrent::run`.
+2. **Внутри worker** создаётся `Client`, выполняются все RPC и уничтожаются
+   клиент, списки и записи. `Client` не переносится из UI в worker и обратно.
+3. До уничтожения ресурсов результат преобразуется в собственные Qt-значения.
+   Для TXT сохраняются **точные QByteArray**, без ошибочной UTF-8-конвертации.
+4. `QFutureWatcher::finished` доставляет результат в основной поток. Здесь
+   можно обновлять модель/виджеты; borrowed pointers через границу потока нет.
+
 `qt_values.hpp` также показывает обратное преобразование:
 
 ```cpp
@@ -198,3 +232,7 @@ auto text = dnsp_example::qt::txt_record({QByteArray("one"), QByteArray("two")})
 `dnsp_example::qt::utf8()`; данные глубоко копируются до возврата фабрики.
 Пустые части TXT допустимы, embedded NUL — нет: библиотека явно отклоняет их.
 
+В реальном GUI управляйте временем жизни worker/watcher при закрытии окна:
+не захватывайте уничтожаемые виджеты по ссылке. `QFuture::cancel()` **не является
+отменой DNS RPC**, а уничтожение окна не разрешает закрывать Client из другого
+потока. В примере event loop завершается только после завершения worker.

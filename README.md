@@ -36,6 +36,7 @@ ctest --test-dir build --output-on-failure
 и Kerberos; CMake/CTest и development-пакеты не нужны.
 
 Подробности: [сборка, зависимости и проверка](TESTING.md).
+Примеры: [C++17 с RAII-классами и Qt 5/6 с рабочим потоком](examples/cpp17/README.md).
 API может дополняться при проектировании обёртки для ADMC.
 
 Лицензия нового кода — **GPL-3.0-or-later**, см. [`LICENSE.md`](LICENSE.md).
