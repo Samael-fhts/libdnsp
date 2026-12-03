@@ -9,7 +9,7 @@
 | Назначение | Требования |
 |---|---|
 | Сборка библиотеки | CMake ≥ 3.20, C11-компилятор, make либо другой генератор CMake, pkg-config |
-| Samba SDK | Samba ≥ 4.21, `ndr >= 5.0.0`, `ndr_nbt`, `dcerpc`, `samba-credentials`, `samba-hostconfig`, `samba-util`, библиотеки `samba-errors`, `tevent-util` |
+| Samba SDK | Samba ≥ 4.19, `ndr >= 3.0.1`, `ndr_nbt`, `dcerpc`, `samba-credentials`, `samba-hostconfig`, `samba-util`, библиотеки `samba-errors`, `tevent-util` |
 | Генерация | Samba PIDL с Perl-модулями; IDL 4.22 требует PIDL с поддержкой `headerhelper` (≥ 4.22) |
 | Прочие зависимости сборки | Development-файлы talloc, tevent, MIT Kerberos, поддержка pthreads |
 | Локальные тесты | Дополнительно C++17-компилятор и исполняемая программа `ctest` |
@@ -35,7 +35,7 @@ pkg-config --modversion ndr dcerpc samba-util talloc tevent krb5
 и библиотеки разных сборок. Прямая зависимость от приватной NDR-библиотеки
 устранена: рукописные DNS RPC-обработчики собираются из включённого C-файла.
 Внутренняя раскладка `composite_context` пока остаётся заимствованным контрактом.
-SDK 4.21, Samba 4.23, другие архитектуры и Windows DNS Server не включены в
+Реальные SDK 4.19–4.21, Samba 4.23, другие архитектуры и Windows DNS Server не включены в
 подтверждённую live-проверкой матрицу; наличие ветки генерации не равно проверке
 соответствующего SDK. Состояние ADMC на другой системе не является гарантией
 возможности установить туда libdnsp.
@@ -47,7 +47,8 @@ SDK 4.21, Samba 4.23, другие архитектуры и Windows DNS Server 
 ### Выбор IDL и PIDL
 
 При `DNSP_IDL_VARIANT=AUTO` (по умолчанию) CMake читает версию установленного
-SDK из `samba/version.h`: для 4.21 выбирает `samba/idl/4.21/` без `headerhelper`,
+SDK из `samba/version.h`: для 4.19–4.20 выбирает `samba/idl/4.19/`,
+для 4.21 — `samba/idl/4.21/` (оба без `headerhelper`),
 для ≥ 4.22 — `samba/idl/4.22/` с этим атрибутом. Версии `samba-util.pc` и
 `pidl --version` не подходят для определения версии Samba.
 
@@ -59,9 +60,12 @@ cmake -S . -B build -DPIDL_EXECUTABLE=/path/to/matching/pidl
 
 Новый SDK вместе со старым PIDL не заставляет CMake молча выбрать старый IDL:
 генерация завершится ошибкой с указанием входного каталога и генератора.
-Для ручного сравнения вариантов на одном SDK разрешён явный override:
+Для ручного сравнения вариантов на одном SDK разрешён явный override
+`4.19`, `4.21` или `4.22`:
 
 ```sh
+cmake -S . -B build-idl419 -DDNSP_BUILD_TESTS=ON \
+    -DDNSP_IDL_VARIANT=4.19 -DPIDL_EXECUTABLE=/path/to/pidl419
 cmake -S . -B build-idl421 -DDNSP_BUILD_TESTS=ON \
     -DDNSP_IDL_VARIANT=4.21 -DPIDL_EXECUTABLE=/path/to/old/pidl
 cmake -S . -B build-idl422 -DDNSP_BUILD_TESTS=ON \
@@ -71,8 +75,14 @@ cmake -S . -B build-idl422 -DDNSP_BUILD_TESTS=ON \
 Остальные команды сборки и существующие тесты одинаковы. `generate-ndr` —
 зависимость библиотеки и внутренних тестовых целей. При изменении IDL,
 выбранного варианта или пути PIDL исходники генерируются заново; при повторной
-сборке без изменений генератор не запускается. Оба варианта должны использовать
+сборке без изменений генератор не запускается. Все варианты должны использовать
 одинаковые согласованные заголовки и библиотеки SDK в пределах одной сборки.
+
+PIDL 4.19 объявляет NDR-флаги как `int`, более новые — как `ndr_flags_type`.
+CMake проверяет наличие `ndr_flags_type` компиляцией с выбранным SDK и
+согласует тип аргумента `ndr_flags` в generated-коде и рукописных helpers.
+Это адаптация C-сигнатур, не изменение IDL или сетевого формата. Заголовок
+`<build>/generated/dnsp_ndr_compat.h` внутренний и не устанавливается.
 
 Скрипт существующих mutation-проверок также принимает `PIDL_EXECUTABLE` и
 `DNSP_IDL_VARIANT` через окружение для своих временных копий исходников.
