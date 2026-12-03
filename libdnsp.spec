@@ -10,9 +10,11 @@ Source: %name-%version.tar
 
 BuildRequires: cmake >= 3.20
 BuildRequires: ctest gcc-c++ pkgconfig
-BuildRequires: samba-devel libkrb5-devel
-# The generator must also support the IDL selected for the installed SDK.
+BuildRequires: samba-devel >= 4.19
+# These minimums do not guarantee a compatible SDK/PIDL pair.
+# CMake checks generation of the selected IDL during configuration.
 BuildRequires: samba-pidl >= 4.19
+BuildRequires: libkrb5-devel
 BuildRequires: pkgconfig(ndr) >= 3.0.1
 
 %description
