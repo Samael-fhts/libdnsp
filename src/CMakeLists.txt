@@ -7,6 +7,10 @@ find_package(Threads REQUIRED)
 pkg_check_modules(KRB5 REQUIRED IMPORTED_TARGET GLOBAL krb5)
 
 add_library(dnsp SHARED
+    "${PROJECT_SOURCE_DIR}/include/libdnsp/dnsp.h"
+    "${PROJECT_SOURCE_DIR}/include/libdnsp/error.h"
+    "${PROJECT_SOURCE_DIR}/include/libdnsp/types.h"
+
     dnsp_private.h
     dnsp_client.c
     dnsp_zone.c
