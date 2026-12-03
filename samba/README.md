@@ -19,6 +19,24 @@
 | `ndr/ndr_dnsp.h` | `librpc/ndr/ndr_dnsp.h` | `6ce6e3e219c553124ff0f644d9efac7ab45dca6da8e7ba550afe624cd1aab282` |
 | `ndr/ndr_dnsserver.h` | `librpc/ndr/ndr_dnsserver.h` | `08f970755b9c1141c76c873c64e012bf16afd56e6561b90af9395179a337d0c4` |
 
+## Вариант IDL для Samba 4.19–4.20: upstream Samba 4.19.9
+
+- Репозиторий: <https://github.com/samba-team/samba>.
+- Tag: `samba-4.19.9`.
+- Commit: `7eabe40bfe551ae5fba043e6ca7ca529593a61de`.
+- Четыре файла скопированы без изменений из `librpc/idl/`.
+
+| Локальный файл | SHA256 |
+|---|---|
+| `idl/4.19/dnsp.idl` | `167aaa7ecc4ebada2ad1c71f2bd859d52257a097cc6c15c9417ca1a962e1c049` |
+| `idl/4.19/dnsserver.idl` | `9be3ec59e518029504c8688cbc706eb66ff3942ec75ab609e03bf085e28f85c1` |
+| `idl/4.19/misc.idl` | `d3244ca01a0cc40ed7fdd64969db78bbcdd4959b83e53f638915a366810ff1c8` |
+| `idl/4.19/idl_types.h` | `83401e8040e8530dd913efe3dfb42c8bc4ab50291b752a41a8a7f24cbfd89a87` |
+
+Три `.idl` совпадают с вариантом 4.21. Отличается `idl_types.h`: в версии 4.19
+нет `STR_NO_EMBEDDED_NUL` и `secret_u16string`. Каталог сохранён отдельно,
+чтобы ранний вариант был полным снимком своей версии, без смешения файлов.
+
 ## Вариант IDL без headerhelper: upstream Samba 4.21.10
 
 - Репозиторий: <https://github.com/samba-team/samba>
