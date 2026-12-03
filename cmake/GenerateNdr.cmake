@@ -71,6 +71,17 @@ foreach(name IN LISTS generated_files)
             "#include <util/${header}>" content "${content}")
     endforeach()
 
+    # Different PIDL releases emit different C types for the same NDR flags.
+    # Use the SDK's type; local handwritten helpers use the same SDK adapter.
+    if(DEFINED DNSP_NDR_FLAGS_TYPE)
+        if(NOT DNSP_NDR_FLAGS_TYPE STREQUAL "int" AND
+                NOT DNSP_NDR_FLAGS_TYPE STREQUAL "ndr_flags_type")
+            message(FATAL_ERROR "Invalid DNSP_NDR_FLAGS_TYPE: ${DNSP_NDR_FLAGS_TYPE}")
+        endif()
+        string(REGEX REPLACE "(int|ndr_flags_type) ndr_flags([,;)])"
+            "${DNSP_NDR_FLAGS_TYPE} ndr_flags\\2" content "${content}")
+    endif()
+
     file(WRITE "${DNSP_OUTPUT_DIR}/${name}" "${content}")
 endforeach()
 

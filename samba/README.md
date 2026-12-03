@@ -7,7 +7,7 @@
 - Зафиксированный объект: `27e73a469d7b9cfc3b80c6984e9ab0bf4adf9497`
 - Package commit: `e5f00221b0158f13b819964d84a6515454eed595`
 
-Файлы из таблицы ниже скопированы без изменения содержимого. Оригинальные уведомления
+IDL из таблицы ниже скопированы без изменения содержимого. Оригинальные уведомления
 сохранены; основной текст GPLv3 Samba находится в корневом `LICENSE.md`.
 
 | Локальный файл | Путь в Samba | SHA256 |
@@ -18,6 +18,11 @@
 | `idl/4.22/dnsserver.idl` | `librpc/idl/dnsserver.idl` | `9be3ec59e518029504c8688cbc706eb66ff3942ec75ab609e03bf085e28f85c1` |
 | `ndr/ndr_dnsp.h` | `librpc/ndr/ndr_dnsp.h` | `6ce6e3e219c553124ff0f644d9efac7ab45dca6da8e7ba550afe624cd1aab282` |
 | `ndr/ndr_dnsserver.h` | `librpc/ndr/ndr_dnsserver.h` | `08f970755b9c1141c76c873c64e012bf16afd56e6561b90af9395179a337d0c4` |
+
+Для двух helper-заголовков в таблице приведены SHA256 **исходных файлов**:
+локально добавлено включение build-only адаптера `dnsp_ndr_compat.h` и тип
+аргумента `ndr_flags_type` заменён на `dnsp_ndr_flags_type`. Остальные объявления,
+лицензия и уведомления сохранены.
 
 ## Вариант IDL для Samba 4.19–4.20: upstream Samba 4.19.9
 
@@ -51,7 +56,7 @@
 | `idl/4.21/misc.idl` | `d3244ca01a0cc40ed7fdd64969db78bbcdd4959b83e53f638915a366810ff1c8` |
 | `idl/4.21/idl_types.h` | `43c86a61eda1e8e2cabdb713e2aee159790d49207b0487828f632206cc994f89` |
 
-`dnsserver.idl` и `idl_types.h` совпадают между вариантами; `dnsp.idl`
+Между 4.21 и 4.22 `dnsserver.idl` и `idl_types.h` совпадают; `dnsp.idl`
 отличается только `headerhelper`. В `misc.idl` также отличается наличие
 `KRB5_EDATA_NTSTATUS`, поэтому ранний вариант сохранён целиком, а не получен
 удалением одной строки из нового.
@@ -62,6 +67,8 @@
 `librpc/ndr/ndr_dnsserver.c`, tag `samba-4.22.11`, commit
 `2750ed68433690b5f72c54ae54226e89ee1b9d74`. Включения адаптированы к публичному
 SDK и локальным generated-заголовкам; форматирование — к стилю проекта.
+Тип аргумента NDR-флагов адаптирован к выбранному SDK через
+`dnsp_ndr_flags_type` (`int` для раннего SDK, `ndr_flags_type` при его наличии).
 SHA256 исходного upstream-файла:
 `481ce7783fdf229be45ddf95f32df1ecc38b698edd5eea91d4eca5263b24aec8`.
 Алгоритмы кодирования/разбора не изменены; лицензия и исходные уведомления
@@ -94,18 +101,21 @@ PIDL должен понимать выбранный IDL и использов�
 не является номером Samba. Для проверок нового варианта использован ранее
 проверенный `samba-pidl-4.22.11-alt4.noarch.rpm`, SHA256
 `7706915d5949ee147cbd1e93034dc7ee663cabaa90eb4ef38edfa575b675a034`, ключ ALT
-`925E1FF4`; раннего — системный PIDL 4.21.9-alt4.p11.1.
+`925E1FF4`; варианта 4.21 — системный PIDL 4.21.9-alt4.p11.1;
+варианта 4.19 — upstream PIDL 4.19.9 и 4.20.8 с собственными Perl-модулями.
 
 - `dnsp.idl`: `--header --ndr-parser`;
 - `dnsserver.idl`: `--header --ndr-parser --client`;
 - `misc.idl` — импорт, его общие NDR-типы/кодеки предоставляет SDK Samba.
 
-После PIDL `cmake/GenerateNdr.cmake` нормализует только пути включения:
+После PIDL `cmake/GenerateNdr.cmake` нормализует пути включения:
 
 - локальные `"gen_ndr/..."` → `<gen_ndr/...>`;
 - `"../librpc/ndr/ndr_*.h"` → `<samba/ndr/ndr_*.h>`;
 - `"lib/util/time.h"` и `"lib/util/data_blob.h"` → `<util/...>`.
 
+При сборке также согласуется C-тип параметра `ndr_flags` в generated-файлах
+с SDK (`int` либо `ndr_flags_type`), без изменения сетевого представления.
 Эта адаптация не меняет протокольные типы или алгоритмы NDR. При обновлении
 нужно согласованно обновить версию IDL, helper-заголовки, PIDL, зависимости
 сборки и контрольные суммы. Сгенерированные файлы при этом пересоздаются в build.
