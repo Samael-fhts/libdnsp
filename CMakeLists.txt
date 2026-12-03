@@ -59,6 +59,7 @@ if(DNSP_BUILD_LIBRARY)
     message(STATUS "Samba SDK ${DNSP_SAMBA_VERSION}: using IDL ${idl_variant} (${DNSP_IDL_VARIANT})")
 
     find_package(PIDL REQUIRED)
+    dnsp_check_pidl("${DNSP_IDL_DIR}" "${DNSP_SAMBA_VERSION}")
     set(DNSP_GENERATED_DIR "${PROJECT_BINARY_DIR}/generated")
     # PIDL 4.19 writes 'int ndr_flags'; newer generators use ndr_flags_type.
     # Match the selected SDK's declaration, independently of the IDL snapshot
