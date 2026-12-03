@@ -27,6 +27,14 @@ add_library(dnsp SHARED
     "${DNSP_GENERATED_DIR}/gen_ndr/ndr_dnsserver.c"
     "${DNSP_GENERATED_DIR}/gen_ndr/ndr_dnsserver_c.c"
 )
+
+# Keep headers outside src/ in an explicit IDE group, not <Other Locations>.
+source_group("Header Files\\Public API" FILES
+    "${PROJECT_SOURCE_DIR}/include/libdnsp/dnsp.h"
+    "${PROJECT_SOURCE_DIR}/include/libdnsp/error.h"
+    "${PROJECT_SOURCE_DIR}/include/libdnsp/types.h"
+)
+
 add_dependencies(dnsp generate-ndr)
 
 set_target_properties(dnsp PROPERTIES
