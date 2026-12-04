@@ -1,80 +1,67 @@
-# Сборка и проверка libdnsp
+# Building and testing libdnsp
 
-## Зависимости и границы поддержки
+## Requirements and compatibility
 
-Обычная сборка генерирует исходники из включённых IDL в `<build>/generated/`.
-Нужен Samba PIDL с его Perl-модулями. Doxygen, Python, Check и подключение к DC
-для сборки не требуются. Генератор не скачивает исходники и не пишет в source tree.
+The build generates C sources from bundled IDL in `<build>/generated/`.
+It downloads nothing and leaves the source tree unchanged. A domain controller
+(DC), Doxygen, Python and the Check framework are not needed for a normal build.
 
-| Назначение | Требования |
+| Component | Requirements |
 |---|---|
-| Сборка библиотеки | CMake ≥ 3.20, C11-компилятор, make либо другой генератор CMake, pkg-config |
-| Samba SDK | Samba ≥ 4.19, `ndr >= 3.0.1`, `ndr_nbt`, `dcerpc`, `samba-credentials`, `samba-hostconfig`, `samba-util`, библиотеки `samba-errors`, `tevent-util` |
-| Генерация | Samba PIDL с Perl-модулями; IDL 4.22 требует PIDL с поддержкой `headerhelper` (≥ 4.22) |
-| Прочие зависимости сборки | Development-файлы talloc, tevent, MIT Kerberos, поддержка pthreads |
-| Локальные тесты | Дополнительно C++17-компилятор и исполняемая программа `ctest` |
-| Дополнительный анализ | GCC/Clang с ASan/UBSan, Valgrind; Python 3 только для эксперимента с намеренными дефектами |
-| Выполнение | Совместимые runtime-библиотеки перечисленных зависимостей; компиляторы и CTest не нужны |
+| Build tools | CMake 3.20+, a C11 compiler, a build tool such as make, pkg-config |
+| Samba SDK | Samba 4.19+, `ndr >= 3.0.1`, `ndr_nbt`, `dcerpc`, `samba-credentials`, `samba-hostconfig`, `samba-util`, `samba-errors`, `tevent-util` |
+| Code generation | Samba PIDL with its Perl modules; IDL 4.22 needs PIDL 4.22+ (`headerhelper` support) |
+| Other build dependencies | talloc, tevent and MIT Kerberos development files; pthreads support |
+| Tests | Also a C++17 compiler and the `ctest` executable |
+| Runtime | Compatible libraries for the dependencies above; no compilers or CTest needed |
 
-Для проверенного ALT p11 набор сборочных пакетов:
+Build packages for the tested ALT p11 environment:
 
 ```sh
 apt-get install cmake make gcc gcc-c++ pkg-config samba-devel samba-pidl \
     libtalloc-devel libtevent-devel libkrb5-devel ctest
 ```
 
-Команда установки требует соответствующих прав и доступных репозиториев;
-автоматически из CMake она не выполняется. Названия пакетов в других системах
-могут отличаться. Версии установленного SDK можно посмотреть так:
+Run with package-management privileges and configured repositories. CMake does
+not install packages. Package names may differ on other distributions.
+
+To inspect dependency versions:
 
 ```sh
 pkg-config --modversion ndr dcerpc samba-util talloc tevent krb5
 ```
 
-Проверенная runtime-база — Samba **4.22.11-alt4**. Не следует смешивать заголовки
-и библиотеки разных сборок. Прямая зависимость от приватной NDR-библиотеки
-устранена: рукописные DNS RPC-обработчики собираются из включённого C-файла.
-Внутренняя раскладка `composite_context` пока остаётся заимствованным контрактом.
-Реальные SDK 4.19–4.21, Samba 4.23, другие архитектуры и Windows DNS Server не включены в
-подтверждённую live-проверкой матрицу; наличие ветки генерации не равно проверке
-соответствующего SDK. Состояние ADMC на другой системе не является гарантией
-возможности установить туда libdnsp.
+Build and live checks have passed with Samba **4.22.11-alt4**. Do not mix SDK
+headers and libraries from different builds.
 
-Для нестандартного SDK задаются `PKG_CONFIG_PATH`/`PKG_CONFIG_SYSROOT_DIR` и пути
-библиотек согласно его устройству. Во время исполнения такой SDK также должен
-оставаться доступным; перенос SDK требует отдельной настройки загрузчика.
+Real SDK 4.19–4.21 builds, Samba 4.23, other architectures and Windows DNS Server
+remain unverified. Older IDL/PIDL checks on SDK 4.22 do not validate older SDKs.
+Having ADMC installed on a system does not prove it can also run libdnsp.
 
-### Выбор IDL и PIDL
+For a custom SDK, set `PKG_CONFIG_PATH` / `PKG_CONFIG_SYSROOT_DIR` and the matching
+library paths. Its runtime libraries must remain available to the loader.
 
-При `DNSP_IDL_VARIANT=AUTO` (по умолчанию) CMake читает версию установленного
-SDK из `samba/version.h`: для 4.19–4.20 выбирает `samba/idl/4.19/`,
-для 4.21 — `samba/idl/4.21/` (оба без `headerhelper`),
-для ≥ 4.22 — `samba/idl/4.22/` с этим атрибутом. Версии `samba-util.pc` и
-`pidl --version` не подходят для определения версии Samba.
+### IDL and PIDL selection
 
-`pidl` ищется в PATH; другой установленный генератор можно указать явно:
+By default, `DNSP_IDL_VARIANT=AUTO` reads the SDK's `samba/version.h`: SDK 4.19–4.20
+selects IDL 4.19, SDK 4.21 selects IDL 4.21, and SDK 4.22+ selects IDL 4.22.
+The remote DC, `.pc` versions and `pidl --version` do not identify the build SDK.
+
+CMake finds `pidl` in `PATH`. To select another installed generator:
 
 ```sh
 cmake -S . -B build -DPIDL_EXECUTABLE=/path/to/matching/pidl
 ```
 
-При каждой конфигурации CMake проверяет генерацию обоих выбранных IDL
-тем же скриптом, который используется при сборке. Пробные файлы находятся
-отдельно, в `<build>/CMakeFiles/pidl-check/`, и не участвуют в компиляции.
-Проверка не кэшируется, чтобы повторная конфигурация обнаруживала также замену
-или поломку Perl-модулей без изменения пути PIDL. Журнал записывается в
-`<build>/CMakeFiles/pidl-check/output.log`.
+CMake checks generation of both selected IDLs on every configuration, separately
+from compilation. An incompatible PIDL or broken Perl modules stop configuration;
+there is no fallback to older IDL. See `<build>/CMakeFiles/pidl-check/output.log`.
 
-Новый SDK вместе со старым PIDL не заставляет CMake молча выбрать старый IDL:
-конфигурация завершится ошибкой с указанием SDK, входного каталога и генератора.
-В ALT `samba-devel` и `samba-pidl` — отдельные сборочные зависимости.
-Минимумы `>= 4.19` в spec сохраняют ранний вариант SDK, но сами по себе
-не гарантируют совместимости выбранной пары. Установленные версии пакетов
-можно проверить командой `rpm -q samba-devel samba-pidl`. Например, SDK 4.22
-с PIDL 4.21 не подходит для автоматически выбранного IDL 4.22.
+On ALT, check both packages with `rpm -q samba-devel samba-pidl`. The RPM minimums
+of 4.19 do not guarantee a compatible pair: SDK 4.22 with PIDL 4.21, for example,
+cannot generate the automatically selected IDL.
 
-Для ручного сравнения вариантов на одном SDK разрешён явный override
-`4.19`, `4.21` или `4.22`:
+To compare snapshots on one SDK:
 
 ```sh
 cmake -S . -B build-idl419 -DDNSP_BUILD_TESTS=ON \
@@ -85,22 +72,11 @@ cmake -S . -B build-idl422 -DDNSP_BUILD_TESTS=ON \
     -DDNSP_IDL_VARIANT=4.22 -DPIDL_EXECUTABLE=/path/to/new/pidl
 ```
 
-Остальные команды сборки и существующие тесты одинаковы. `generate-ndr` —
-зависимость библиотеки и внутренних тестовых целей. При изменении IDL,
-выбранного варианта или пути PIDL исходники генерируются заново; при повторной
-сборке без изменений генератор не запускается. Все варианты должны использовать
-одинаковые согласованные заголовки и библиотеки SDK в пределах одной сборки.
+Use the same build commands and existing tests for each variant, with consistent
+SDK headers and libraries within each build. Generation, local adapters and
+remaining internal Samba dependencies are described in [samba/README.md](samba/README.md).
 
-PIDL 4.19 объявляет NDR-флаги как `int`, более новые — как `ndr_flags_type`.
-CMake проверяет наличие `ndr_flags_type` компиляцией с выбранным SDK и
-согласует тип аргумента `ndr_flags` в generated-коде и рукописных helpers.
-Это адаптация C-сигнатур, не изменение IDL или сетевого формата. Заголовок
-`<build>/generated/dnsp_ndr_compat.h` внутренний и не устанавливается.
-
-Скрипт существующих mutation-проверок также принимает `PIDL_EXECUTABLE` и
-`DNSP_IDL_VARIANT` через окружение для своих временных копий исходников.
-
-## Обычный запуск
+## Build and run offline tests
 
 ```sh
 cmake -S . -B build -DDNSP_BUILD_TESTS=ON
@@ -108,11 +84,11 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-Без `DNSP_BUILD_TESTS=ON` тестовые программы не собираются. Если исполняемого
-CTest нет, конфигурация предупреждает об этом, но сборка тестовых программ
-остаётся возможной. В ALT CTest может быть отдельным пакетом `ctest`.
+Tests are off by default. `DNSP_BUILD_TESTS=ON` builds offline tests and the manual
+live-test executable. If CTest is missing, configuration warns but still allows
+test programs to build; on ALT, install the separate `ctest` package.
 
-Предусмотрены равнозначные пресеты:
+The equivalent preset uses `build/local` instead of `build`:
 
 ```sh
 cmake --preset local
@@ -120,13 +96,11 @@ cmake --build --preset local --parallel
 ctest --preset local
 ```
 
-Пресет создаёт `build/local`, обычные команды выше — `build`.
-Все обычные тесты локальные: реальные сокеты RPC и пользовательские кэши
-Kerberos не используются. Тест отсутствующего кэша создаёт и удаляет собственный
-временный файл, остальные auth-тесты работают с собственными MEMORY-кэшами.
-Каталог временных файлов можно задать стандартной переменной `TMPDIR`.
+All CTest scenarios run offline, without real RPC sockets or user Kerberos caches.
+Auth tests use their own temporary file or MEMORY caches. Set `TMPDIR` to choose
+the temporary directory.
 
-## Отбор тестов и диагностика
+## Select tests and inspect failures
 
 ```sh
 ctest --test-dir build -N
@@ -135,32 +109,28 @@ ctest --test-dir build -R '^dnsp\.rpc\.write_timeout$' -V
 ctest --test-dir build -L unit --output-on-failure
 ```
 
-CTest запускает каждый именованный сценарий отдельным процессом. Локальные
-программы выбирают один сценарий по аргументу; своего планировщика, discovery
-или формата отчётности нет. Проверки не отключаются при `NDEBUG`.
-Число проверок внутри сценария не ограничено: один сценарий проверяет один
-связный контракт, например сохранение старого значения после неудачного set.
+CTest runs each named scenario in a separate process. Each scenario checks one
+related contract; its assertions remain active with `NDEBUG`.
 
-Группы:
-
-| Префикс/метка | Что проверяется |
+| Test prefix / label | Coverage |
 |---|---|
-| `dnsp.record.*`, `consumer` | Публичный C++ API, копирование, самоприсваивание, TXT, значения всех читаемых типов |
-| `dnsp.consumer.c` | Отдельный C11-потребитель публичного API |
-| `dnsp.auth.*`, `auth` | Отсутствующий, пустой, истёкший и ещё не действующий Kerberos-кэш |
-| `dnsp.error.*` | Классификация статусов, ограничение сообщения, отчёты шагов |
-| `dnsp.internal.*`, `unit` | Имена, преобразования, повреждённые ответы, владение результатами, отказы выделения памяти и составные операции с локальными подстановками RPC |
-| `dnsp.rpc.*`, `rpc` | Настоящие tevent/finish, успешное завершение, тайм-ауты чтения/записи, отказ запуска/таймера/цикла событий, серверный отказ |
-| `dnsp.consumer.installed`, `installed` | Установка в каталог сборки, отдельный CMake-проект, компиляция и запуск C/C++-потребителей через `find_package(LibDnsp)` |
+| `dnsp.record.*`, `consumer` | C API used from C++: copying, self-assignment, TXT and all readable record types |
+| `dnsp.consumer.c` | A separate C11 consumer of the public API |
+| `dnsp.auth.*`, `auth` | Missing, empty, expired and not-yet-valid Kerberos caches |
+| `dnsp.error.*` | Status classification, message bounds and operation-step reports |
+| `dnsp.internal.*`, `unit` | Names, conversions, malformed replies, result ownership, allocation failures and compound operations with local RPC substitutes |
+| `dnsp.rpc.*`, `rpc` | Real tevent waiting and completion; read/write timeouts, send/timer/event-loop failures and server rejection |
+| `dnsp.consumer.installed`, `installed` | Install to a private prefix, then build and run C/C++ consumers through `find_package(LibDnsp)` |
 
-Последний тест пишет только в `consumer-prefix` и `consumer-build` внутри
-каталога сборки; системная установка не выполняется.
+The installed-consumer test writes only to `<build>/consumer-prefix` and
+`<build>/consumer-build`, not system directories. It does not validate RPM
+dependencies or installation on a clean OS.
 
-Подстановки транспорта не проверяют реальную аутентификацию, NDR-декодер
-сетевых пакетов или поведение DC. Они проверяют обработку заранее определённых
-ответов/отказов именно кодом libdnsp. Для настоящего сервера нужен live-тест.
+Mocked transport tests check libdnsp's handling of fixed replies and failures,
+not real authentication, NDR decoding of network packets or DC behavior.
+Use live tests for those checks.
 
-## Санитайзеры и проверка памяти
+## Sanitizers and memory checks
 
 ```sh
 cmake --preset asan
@@ -168,11 +138,11 @@ cmake --build --preset asan --parallel
 ctest --preset asan
 ```
 
-Пресет включает AddressSanitizer, UndefinedBehaviorSanitizer и обнаружение
-потерянной памяти, без suppression-файлов. Библиотеки системного Samba SDK
-при этом не пересобираются с инструментированием.
+This GCC/Clang preset enables AddressSanitizer, UndefinedBehaviorSanitizer and
+leak detection without suppressions. System Samba libraries are not rebuilt
+with instrumentation.
 
-Пример отдельного запуска Valgrind на обычной, не ASan-сборке:
+Run Valgrind on a normal build, not an ASan build:
 
 ```sh
 valgrind --leak-check=full --show-leak-kinds=all \
@@ -180,79 +150,79 @@ valgrind --leak-check=full --show-leak-kinds=all \
     build/tests/dnsp_test_internal allocation_failures
 ```
 
-В tevent 0.16.2 Valgrind может показать четыре `possibly lost` блока общей
-величиной 512 байт из `tevent_register_backend`. Это воспроизводится без libdnsp:
+With tevent 0.16.2, Valgrind may report four `possibly lost` blocks totaling
+512 bytes from `tevent_register_backend`. To reproduce without libdnsp:
 
 ```sh
 valgrind --leak-check=full --show-leak-kinds=all \
     build/tests/dnsp_tevent_baseline
 ```
 
-Минимальный исходник: [`tests/tevent_baseline.c`](tests/tevent_baseline.c).
-Предупреждения не подавляются; совпадение с этим фоном не позволяет автоматически
-объявить любое другое сообщение Valgrind ложным. При строгом учёте `possible`
-код возврата такого запуска ожидаемо будет ненулевым.
+Source: [tests/tevent_baseline.c](tests/tevent_baseline.c). These diagnostics are
+not suppressed. Counting possible leaks as errors gives a nonzero exit status;
+this is not a clean strict Valgrind pass and does not excuse other diagnostics.
 
-## Проверка чувствительности тестов
+## Mutation checks
 
 ```sh
 python3 tests/mutate.py --output build/mutations.json
 ```
 
-Нужны Python 3, CMake, CTest и обычные зависимости сборки. Скрипт копирует
-исходники в собственный временный каталог, проверяет исходный вариант,
-затем по одному вносит восемь заранее описанных дефектов, пересобирает и
-запускает соответствующий тест. После каждого эксперимента исходник копии
-восстанавливается. Рабочее дерево не меняется, запросы к DC не выполняются.
+Requires Python 3, CMake, CTest and the normal build dependencies. The script
+checks a baseline, then inserts eight known defects one at a time in disposable
+source copies and runs the matching tests. It never changes the working tree
+or contacts a DC. `PIDL_EXECUTABLE` and `DNSP_IDL_VARIANT` can be set in its environment.
 
-Обнаружением считается провал конкретной ожидаемой проверки. Ошибка компиляции,
-тайм-аут скрипта или постороннее падение не засчитываются. Это ограниченный
-эксперимент для выбранных контрактов, а не исчерпывающий mutation score.
+Only the expected assertion failure counts as detection, not a compilation
+error, timeout or unrelated crash. This checks selected contracts, not an
+exhaustive mutation score.
 
-## Live-тесты — отдельный явный запуск
+## Live tests: manual opt-in
 
-Требуются тестовый Samba AD DC и заранее полученный отдельный Kerberos-кэш.
-Обычный CTest никогда не запускает эту программу.
+Use a dedicated Samba AD test DC and a separate, pre-created Kerberos cache,
+never the application's or default cache. CTest never runs this program.
 
-Только чтение:
+Read-only:
 
 ```sh
 build/tests/dnsp_test_live dc.example.org FILE:/path/to/test-ccache
 ```
 
-Полный сквозной прогон с записью:
+Full end-to-end write test:
 
 ```sh
 build/tests/dnsp_test_live dc.example.org FILE:/path/to/test-ccache --write
 ```
 
-Отдельный CRUD-сценарий типа RR:
+CRUD for one record type:
 
 ```sh
 build/tests/dnsp_test_live dc.example.org FILE:/path/to/test-ccache --write MX
 ```
 
-Доступны `A`, `AAAA`, `CNAME`, `MX`, `PTR`, `SRV`, `TXT`. Создание тестовой зоны,
-общие предварительные проверки и её удаление выполняются и при таком отборе.
+Supported types: `A`, `AAAA`, `CNAME`, `MX`, `PTR`, `SRV`, `TXT`. A single-type run
+still creates a test zone, performs common preliminary checks and removes the zone.
 
-Запись разрешена только в созданные этим запуском зоны. Существующие обратные
-зоны не принимаются во владение и не удаляются. Кэш приложения не уничтожается,
-настройки сети/маршрутов/Samba не меняются. При ошибке очистка пытается удалить
-только подтверждённо созданные зоны; при необходимости после проверки времени
-жизни результата заново устанавливается соединение. Неудачная очистка или
-неизвестный исход требуют ручной проверки указанных тестовых имён; при аварийном
-завершении процесса гарантировать очистку нельзя.
+**Write only to zones created by this run.** Before the full write test, check
+for existing reverse zones overlapping `198.18.*`. Automatic PTR selection could
+otherwise target an existing, more specific zone.
 
-Изменённый live-тест необходимо повторно проверить на выделенном стенде.
-Успешные локальные сценарии не являются подтверждением сетевого CRUD.
+The test skips existing reverse-zone candidates and deletes only zones whose
+creation it confirmed. It does not destroy the credential cache or change
+network, routing or Samba settings. Afterwards, destroy only your temporary test cache.
 
-## Автоматизация
+Cleanup after an error is best-effort and may reconnect. Failed cleanup, an
+unknown write outcome or a crash requires manual inspection of the reported zone
+names. Never assume that a timed-out write had no effect.
 
-Пресеты `local` и `asan` пригодны для одинакового запуска разработчиком и CI.
-При проверке из чистого окружения следует сохранить версии SDK и журнал CTest.
-Готовый workflow для конкретного сервера CI не добавлен: параметры runner,
-пакетных репозиториев и live-стенда должны быть согласованы отдельно. Секреты
-и доступ к рабочему DC в обычную сборку добавлять не следует.
+Recheck changes to the live test on the dedicated test DC. Passing offline tests
+does not establish that network CRUD works.
 
-API/ABI остаются предварительными и могут дополняться при проектировании
-обёртки для ADMC.
+## Automation
+
+Use the `local` and `asan` presets for consistent developer and CI runs. Record
+SDK versions and CTest logs when testing in a clean environment.
+
+No CI-specific workflow is included. Agree on runners, package repositories and
+the live-test environment separately; keep secrets and production DC access out
+of ordinary builds. The API and ABI remain experimental.

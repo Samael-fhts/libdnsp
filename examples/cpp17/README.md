@@ -1,29 +1,27 @@
-# Примеры libdnsp: C++17 и Qt 5/6
+# libdnsp examples: C++17 and Qt 5/6
 
-Это **обычные внешние потребители установленной C-библиотеки**. Они не требуют
-заголовков Samba, Qt-типов в публичном API или включения исходников libdnsp
-в приложение. `dnsp_raii.hpp` — учебная C++-обёртка, не новый установленный API.
+These examples use the **installed C library**, just like an external application.
+They need no Samba headers or libdnsp sources, and the public API has no Qt types.
+`dnsp_raii.hpp` is an example wrapper, not an installed or stable C++ API.
 
-## С чего начать
+## Where to start
 
-| Файл | Что показывает | Доступ к DC / запись |
+| File | Demonstrates | Server access |
 |---|---|---|
-| `local_records.cpp` | Создание всех семи записываемых типов RR, deep copy, move, view, локальное изменение TTL и исключения | Нет / нет |
-| `read_dns.cpp` | Клиент, список зон, свойства зоны, дети узла, записи; сохранение данных после закрытия клиента | Чтение / нет |
-| `write_dns.cpp` | Создание новой зоны, add/read/update TTL/update data/rename/delete записей, удаление зоны | Только с `--write`, в новой `*.invalid` зоне |
-| **`qt_local_records.cpp`** | **Qt**-значения, RAII-запись, независимая копия для UI, точные байты TXT | Нет / нет |
-| **`qt_read_dns.cpp`** | То же чтение через **QtConcurrent**, возврат Qt-значений в основной поток | Чтение / нет |
-| **`qt_values.hpp`** | **Qt**-адаптация: `QString`, `QList`, `QByteArray`; значения без borrowed pointers | Сам по себе ничего не выполняет |
-| `dnsp_raii.hpp` | RAII-классы, общие для обычного C++ и Qt-примера | Соединение/запросы только при явном вызове |
-| `record_output.hpp` | Вывод всех девяти читаемых типов RR, включая read-only NS/SOA | Нет |
+| `local_records.cpp` | All seven writable record types, deep copies, moves, views, local TTL changes and exceptions | None |
+| `read_dns.cpp` | Zones, properties, child nodes, records and data that outlives the client | Read-only |
+| `write_dns.cpp` | Create a zone; add, read, update, rename and delete records; delete the zone | Requires `--write`; new `*.invalid` zone only |
+| `qt_local_records.cpp` | Independent Qt values for the UI, including exact TXT bytes | None |
+| `qt_read_dns.cpp` | Read through QtConcurrent and return Qt values to the main thread | Read-only |
+| `qt_values.hpp` | `QString`, `QList` and `QByteArray` adapters without borrowed pointers | None |
+| `dnsp_raii.hpp` | Shared C++ resource-management wrappers | Only through explicit API use |
+| `record_output.hpp` | Output for all nine readable record types, including read-only NS/SOA | None |
 
-Сначала прочитайте и запустите `local_records.cpp`, затем `read_dns.cpp`.
-Для приложения на Qt начните с **`qt_read_dns.cpp`**, не переносите синхронные
-вызовы из обычного примера в UI-поток.
+Start with `local_records.cpp`, then `read_dns.cpp`. Keep Qt RPC calls in a worker.
 
-## Сборка без Qt
+## Build without Qt
 
-Из корня репозитория, после сборки самой библиотеки:
+After building libdnsp, run from the repository root:
 
 ```sh
 # Install into a private prefix; the system /usr is not modified.
@@ -37,16 +35,15 @@ cmake --build build/cpp17 --parallel
 ./build/cpp17/dnsp_cpp17_local_records
 ```
 
-Если библиотека уже установлена из пакета `libdnsp-devel`, отдельная установка
-и `CMAKE_PREFIX_PATH` не нужны. Нужны C++17-компилятор и CMake ≥ 3.20.
-Для **сборки самой библиотеки**, в отличие от этих примеров, нужны Samba SDK
-и совместимый PIDL; см. [TESTING.md](../../TESTING.md). При несовпадающих версиях
-SDK/PIDL укажите `-DPIDL_EXECUTABLE=/path/to/matching/pidl` при её конфигурации.
+Requires CMake 3.20+ and a C++17 compiler. With `libdnsp-devel` installed, omit the
+install step and `CMAKE_PREFIX_PATH`. Only building libdnsp itself needs the Samba
+SDK and compatible PIDL; see [TESTING.md](../../TESTING.md). Use
+`-DPIDL_EXECUTABLE=/path/to/matching/pidl` when configuring the library if needed.
 
-## Сборка Qt-примера
+## Build with Qt
 
-Qt — **необязательная зависимость только примера**. Включение флага не меняет
-библиотеку и не требует QtWidgets, QML, `moc` или дополнительных CTest-тестов.
+Qt is optional. Install QtCore and QtConcurrent development packages; no QtWidgets,
+QML or `moc` is needed. This option does not change libdnsp or add CTest tests.
 
 ```sh
 cmake -S examples/cpp17 -B build/cpp17-qt6 \
@@ -55,16 +52,14 @@ cmake -S examples/cpp17 -B build/cpp17-qt6 \
 cmake --build build/cpp17-qt6 --parallel
 ```
 
-Для Qt 5 используйте отдельный build-каталог и `-DDNSP_EXAMPLES_QT_MAJOR=5`.
-Нужны development-пакеты QtCore и QtConcurrent выбранной версии.
-Обычные C++-примеры при этом тоже собираются. Имя Qt-программы:
-**`dnsp_qt_read_dns`**. Для начала можно без DC запустить
-**`dnsp_qt_local_records`** из того же build-каталога.
+For Qt 5, use a separate build directory and `-DDNSP_EXAMPLES_QT_MAJOR=5`.
+Plain C++ examples are still built. `dnsp_qt_local_records` runs offline;
+`dnsp_qt_read_dns` needs a domain controller (DC).
 
-## Запуск чтения
+## Read from a server
 
-Сначала получите билет отдельно от приложения. Пример не принимает пароль,
-не вызывает `kinit` самостоятельно и не использует неявный default-кэш:
+Obtain a ticket in a separate test cache. Examples take its name, not a password;
+they do not call `kinit` or use the default cache.
 
 ```sh
 # XDG_RUNTIME_DIR must point to your private runtime directory.
@@ -78,51 +73,36 @@ kinit -c "$CCACHE" user@EXAMPLE.ORG
 kdestroy -c "$CCACHE"
 ```
 
-Аргументы: **DC**, **имя ccache**, **зона**, **owner/родитель**. `@` — вершина
-зоны; `www` — относительное имя; `www.example.org.` — абсолютное имя внутри
-зоны. `list_nodes()` читает непосредственных детей, `list_records()` — только
-собственные записи выбранного owner. Это не рекурсивный обход всего DNS.
-Отсутствующий owner — ошибка, существующий без подходящих записей — пустой
-результат. При фильтре ALL неизвестный декодеру RR не пропускается молча.
+Arguments: **DC**, **cache name**, **zone**, **owner/parent**. Use `@` for the zone
+apex, `www` for a relative name, or `www.example.org.` for an absolute in-zone name.
 
-DNS-имена должны быть ASCII/IDNA A-labels. Преобразование `QString` в UTF-8
-само по себе **не выполняет IDNA-кодирование**: для интернациональных DNS-имён
-предварительно получите A-label, например средствами `QUrl::toAce`, учитывая
-различие между DNS-именем и специальным owner `@`/service labels.
+`list_nodes()` returns immediate children; `list_records()` returns the owner's
+own records. Neither is recursive. A missing owner is an error; no matching
+records means an empty list. ALL does not silently skip undecodable record types.
 
-## Какие классы чем владеют
+DNS names must be ASCII/IDNA A-labels. Converting `QString` to UTF-8 **does not
+perform IDNA encoding**. Convert internationalized domain names first, for example
+with `QUrl::toAce`; handle the special owner `@` and service labels separately.
 
-| Класс | Что освобождается автоматически | Что НЕ происходит в деструкторе |
-|---|---|---|
-| `Client` | Соединение и его внутренние ресурсы через `dnsp_client_close` | Не удаляет зоны/записи и не уничтожает Kerberos-кэш |
-| `Zone` | Снимок свойств через `dnsp_zone_free` | Не удаляет зону на DC |
-| `ZoneList` | Список зон через `dnsp_zone_list_free` | Не удаляет зоны на DC |
-| `NodeList` | Список узлов через `dnsp_node_list_free` | Не удаляет узлы на DC |
-| `Record` | Самостоятельная локальная запись через `dnsp_record_free` | Не удаляет и не обновляет запись на DC |
-| `RecordList` | Список и принадлежащие ему записи через `dnsp_record_list_free` | Не удаляет записи на DC |
+## Ownership and lifetimes
 
-Классы с `unique_ptr` нельзя копировать. Снимки и `Record` можно перемещать;
-после перемещения используйте новый объект, не moved-from источник.
-`Client` дополнительно запрещает перемещение: открытие, RPC и закрытие должны
-выполняться в одном потоке, без перекрывающихся вызовов.
+`Client` closes its connection. `Zone`, `ZoneList`, `NodeList` and `RecordList`
+free their snapshots; `Record` frees its local data. Destructors never change
+server DNS data or destroy a Kerberos cache.
 
-Важное отличие учебной обёртки от C API:
+These resource-owning classes are non-copyable. `Record` and result wrappers can
+be moved; use the destination, not the moved-from object. `Client` cannot be moved:
+create, use and close it in **one thread**, without overlapping calls.
 
-- `Zone::info()`, `ZoneList::at()`, `NodeList::at()` возвращают **свои строки**
-  (`std::string`), не C-view со сроком жизни списка.
-- `RecordList::at()` возвращает **независимую глубокую копию Record**. Это
-  требует выделения памяти, зато запись переживает уничтожение списка.
-  В C API `dnsp_record_list_get()` возвращает borrowed const pointer!
-- `Record::clone()` — явное глубокое копирование. Перемещение через `std::move`
-  только передаёт владение существующим объектом.
-- `Record::view()` всё ещё возвращает **borrowed C-view**. Его указатели живут
-  до уничтожения записи или успешного `Record::set()`. Копирование view не
-  копирует его строки. Вызов `Record::a("192.0.2.1").view()` запрещён, чтобы
-  не получить указатели на немедленно уничтоженный временный объект.
-- Методы `native_handle()` нужны только для совместимости с C API: это
-  borrowed const pointers, не передача владения. Не вызывайте для них `free()`.
-
-Поэтому здесь безопасно:
+- `Zone::info()`, `ZoneList::at()` and `NodeList::at()` return values with their
+  own `std::string` data.
+- `RecordList::at()` allocates an **independent deep copy** that outlives the list.
+  The C function `dnsp_record_list_get()` instead returns a borrowed const pointer.
+- `Record::clone()` makes a deep copy; `std::move` only transfers ownership.
+- `Record::view()` is still borrowed: its pointers remain valid until the record
+  is destroyed or `set()` succeeds. Copying a view does not copy its strings.
+  Calling `view()` on a temporary record is forbidden to prevent dangling pointers.
+- `native_handle()` exposes a borrowed const pointer for C API use. Do not free it.
 
 ```cpp
 auto saved = [&] {
@@ -133,7 +113,7 @@ auto saved = [&] {
 // Both client and records are destroyed. saved remains a complete local record.
 ```
 
-## Создать локальную запись != записать на сервер
+## Local records versus server writes
 
 ```cpp
 auto address = dnsp_example::Record::a("192.0.2.10", 300); // In memory only so far.
@@ -146,24 +126,21 @@ address.set(changed); // Changes only the local Record, not DNS on the DC!
 client.update_ttl("example.org", "host", address, 600);   // A separate server operation.
 ```
 
-TTL всегда в **секундах**; ноль — настоящее значение, не «выбрать default».
-Зона и owner не являются частью `Record`: один объект описывает только тип,
-TTL и RDATA. Имена в RDATA (CNAME/PTR/NS target, MX exchange, SRV target)
-абсолютные: `"mail"` не превратится автоматически в `"mail.example.org."`.
-Для получения свежего серверного значения повторите `list_records()` — старые
-снимки не обновляются после записи. NS/SOA читаются и представлены в модели,
-но их серверное редактирование пока возвращает NOT_SUPPORTED.
+A `Record` stores type, TTL and RDATA, not zone or owner. TTL is in **seconds**;
+zero is a value, not a default selector. RDATA names (CNAME/PTR/NS targets,
+MX exchange and SRV target) are absolute: `"mail"` is not expanded to the zone.
 
-## Ошибки и составные операции
+Read again with `list_records()` after a write: existing snapshots do not refresh
+themselves. NS/SOA can be read, but server edits return NOT_SUPPORTED.
 
-Обычные методы бросают `dnsp_example::Error`. `what()` подходит для журнала,
-а для решения «что делать» используйте `error.detail().code`. Полные
-`source`, `native_code`, `message` сохраняются. Ресурсы освобождаются и при
-исключении, но сетевые изменения **не откатываются**.
+## Errors and compound operations
 
-`create_zone()`, `rename_record()` и `create_address_ptr()` намеренно
-возвращают родные отчёты шагов и заполняют отдельный `dnsp_error`. Они
-**не бросают Error по общему статусу**, чтобы не скрыть частичный успех:
+Library errors normally throw `dnsp_example::Error`. Log `what()`; act on
+`error.detail().code`. The full `source`, `native_code` and `message` are retained.
+Exceptions release resources, but DNS changes are **not rolled back**.
+
+`create_zone()`, `rename_record()` and `create_address_ptr()` return step reports
+and a separate `dnsp_error`, not overall-status exceptions, to preserve partial success:
 
 ```cpp
 dnsp_error error{};
@@ -175,7 +152,7 @@ if (error.code != DNSP_OK) {
 }
 ```
 
-Аналогично можно создать A/AAAA + PTR:
+Similarly, create an A/AAAA record together with its PTR:
 
 ```cpp
 dnsp_error error{};
@@ -185,54 +162,50 @@ const auto result = client.create_address_ptr("example.org", "host", address, er
 // To select one explicitly, pass std::optional<std::string> as the last argument.
 ```
 
-Обе зоны должны существовать на выбранном DC. PTR получает абсолютное имя
-owner адресной записи и её TTL. Если PTR не создалась, адресная запись может
-остаться. OUTCOME_UNKNOWN нельзя безусловно повторять: сначала сверяйте DC.
-RAII отвечает за ресурсы, **не за транзакционность DNS**.
+Both zones must exist on the DC. PTR uses the address record's absolute owner
+name and TTL. If PTR creation fails, the address may remain. Inspect the DC before
+retrying OUTCOME_UNKNOWN; RAII does not make DNS operations transactional.
 
-## Записывающий пример — только новая демонстрационная зона
+## Write demo: a new test zone only
+
+Use a test DC with zone creation/deletion permissions and a fresh private cache
+as above. Destroy only that cache after the run, including on failure. The program
+requires `--write` before connecting and accepts only new zones below `.invalid`.
 
 ```sh
 ./build/cpp17/dnsp_cpp17_write_dns dc.example.org "$CCACHE" \
     "cpp17-demo-$(date +%s).invalid" --write
 ```
 
-Нужны полномочия создания/удаления зон на тестовом DC. Флаг `--write`
-обязателен; без него даже подключения нет. Программа отказывается использовать
-существующую зону и принимает только имя ниже `.invalid`.
+On full success, the zone is explicitly deleted. On error, there are **no retries
+or automatic DNS cleanup**: inspect the printed zone name, especially after
+OUTCOME_UNKNOWN. The zone and some records may remain.
 
-При полном успехе зона явно удаляется. При ошибке демонстрация **останавливается
-без автоматических повторов и DNS-cleanup**: новая зона/часть записей могут
-остаться. Имя выводится для ручной проверки. Это намеренный пример того, что
-нельзя прятать непроверенные сетевые удаления в деструкторы, особенно после
-OUTCOME_UNKNOWN. Проверка отсутствия зоны перед созданием не блокирует гонки;
-используйте действительно уникальное имя в контролируемой тестовой среде.
+The preflight check does not prevent races. Use a genuinely unique zone name
+in a controlled test environment; a timestamp alone is not a uniqueness guarantee.
 
-## Что важно именно для Qt
+## Qt threading and values
 
-`qt_read_dns.cpp` использует `QCoreApplication`, но схема такая же для Widgets:
+`qt_read_dns.cpp` uses `QCoreApplication`; the same pattern works with Widgets:
 
-1. В основном потоке копируются входные `QString` в задачу `QtConcurrent::run`.
-2. **Внутри worker** создаётся `Client`, выполняются все RPC и уничтожаются
-   клиент, списки и записи. `Client` не переносится из UI в worker и обратно.
-3. До уничтожения ресурсов результат преобразуется в собственные Qt-значения.
-   Для TXT сохраняются **точные QByteArray**, без ошибочной UTF-8-конвертации.
-4. `QFutureWatcher::finished` доставляет результат в основной поток. Здесь
-   можно обновлять модель/виджеты; borrowed pointers через границу потока нет.
+1. Copy input `QString` values into a `QtConcurrent::run` task in the main thread.
+2. Create, use and destroy `Client`, lists and records **inside the worker**.
+3. Before releasing resources, copy results into independent Qt values.
+   Preserve TXT as exact `QByteArray` bytes, not UTF-8 text.
+4. Handle `QFutureWatcher::finished` in the main thread to update models/widgets.
+   No borrowed pointers cross the thread boundary.
 
-`qt_values.hpp` также показывает обратное преобразование:
+`qt_values.hpp` also converts Qt values to local records:
 
 ```cpp
 auto record = dnsp_example::qt::address_record(QStringLiteral("192.0.2.10"), 300);
 auto text = dnsp_example::qt::txt_record({QByteArray("one"), QByteArray("two")});
 ```
 
-Это локальные объекты, не скрытые RPC. Для AAAA/MX/SRV/CNAME/PTR можно вызвать
-соответствующие фабрики `Record`, преобразовав строковые аргументы через
-`dnsp_example::qt::utf8()`; данные глубоко копируются до возврата фабрики.
-Пустые части TXT допустимы, embedded NUL — нет: библиотека явно отклоняет их.
+These calls make no RPC requests. For AAAA/MX/SRV/CNAME/PTR, use `Record` factories and
+convert strings with `dnsp_example::qt::utf8()`; factories deep-copy their inputs.
+Empty TXT parts are allowed; embedded NULs are rejected.
 
-В реальном GUI управляйте временем жизни worker/watcher при закрытии окна:
-не захватывайте уничтожаемые виджеты по ссылке. `QFuture::cancel()` **не является
-отменой DNS RPC**, а уничтожение окна не разрешает закрывать Client из другого
-потока. В примере event loop завершается только после завершения worker.
+Manage worker/watcher lifetimes and avoid references to widgets that may be destroyed.
+`QFuture::cancel()` **does not cancel DNS RPC**. Never close `Client` from another
+thread, even when closing a window. This example waits for the worker before exiting.

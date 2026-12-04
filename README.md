@@ -1,34 +1,26 @@
 # libdnsp
 
-C-библиотека для администрирования DNS-зон и ресурсных записей на
-контроллерах домена Samba Active Directory через MS-DNSP поверх DCE/RPC.
-Предназначена для управления прямыми и обратными зонами, просмотра и
-изменения DNS-записей с аутентификацией Kerberos или NTLM.
+A C library for managing DNS zones and records on Samba Active Directory
+domain controllers through MS-DNSP over DCE/RPC. Supports Kerberos and NTLM
+authentication.
 
-Публичный C-интерфейс совместим с C++ и не требует Qt или Samba-типов
-в пользовательском коде. Протокольные исходники генерируются из включённых
-IDL **Samba 4.19.9 / 4.21.10 / 4.22.11**; происхождение файлов описано в
-[`samba/README.md`](samba/README.md).
+The public C API also works with C++ and exposes no Qt or Samba types.
 
-Библиотека находится в разработке: API/ABI предварительные. Реализованы
-операции с зонами и записями; основные сценарии проверены на тестовом
-Samba AD DC. Редактирование NS/SOA пока представлено заглушками.
+**Experimental:** the API and ABI are not stable. Zone management and record
+CRUD are implemented; NS and SOA records can be read but not modified.
 
-## Сборка и тесты
+## Build and test
 
-Нужны CMake ≥ 3.20, C11-компилятор, pkg-config, Samba SDK ≥ 4.19
-с `ndr >= 3.0.1`, talloc, tevent и Kerberos development-файлы. Для тестов дополнительно
-нужны C++17-компилятор и **CTest** (в ALT — отдельный пакет `ctest`).
-Для сборки нужен Samba PIDL с его Perl-модулями: начиная с SDK 4.22 выбирается
-IDL с `headerhelper`, требующий PIDL ≥ 4.22. Версию SDK CMake читает из его
-`samba/version.h`. Генерация автоматическая, без сети, только в build-каталоге;
-готовые generated-файлы не хранятся в Git. Для SDK 4.19–4.20 выбирается IDL 4.19,
-для 4.21 — IDL 4.21. Сигнатуры NDR-флагов согласуются с SDK автоматически.
-В ALT для сборки нужны оба пакета: `samba-devel` и отдельно `samba-pidl`.
-При конфигурации CMake проверяет генерацию выбранных IDL: несовместимый PIDL
-или неработающие Perl-модули приводят к ранней ошибке, без подмены варианта IDL.
-Проверенная runtime-база — SDK 4.22.11; старые IDL/PIDL проверены на нём,
-но это само по себе не подтверждает работу с реальными SDK 4.19–4.21.
+Requirements:
+
+- CMake 3.20+, a C11 compiler and pkg-config.
+- Samba SDK 4.19+, talloc, tevent and Kerberos development files.
+- A compatible Samba PIDL generator with its Perl modules.
+
+Tests also require a C++17 compiler and CTest (ALT package: `ctest`).
+
+On ALT, install both `samba-devel` and `samba-pidl`. SDK 4.22 or newer selects
+IDL that requires PIDL 4.22 or newer; CMake checks compatibility at configuration.
 
 ```sh
 cmake -S . -B build -DDNSP_BUILD_TESTS=ON
@@ -36,12 +28,15 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
 
-Обычные тесты не требуют DC и не изменяют DNS. Во время выполнения нужны
-совместимые публичные библиотеки Samba, talloc, tevent
-и Kerberos; CMake/CTest и development-пакеты не нужны.
+The default tests run offline and do not modify DNS. Live tests are opt-in.
 
-Подробности: [сборка, зависимости и проверка](TESTING.md).
-Примеры: [C++17 с RAII-классами и Qt 5/6 с рабочим потоком](examples/cpp17/README.md).
-API может дополняться при проектировании обёртки для ADMC.
+Build and live checks have passed with SDK 4.22.11. Real SDK 4.19–4.21 builds
+remain unverified; selecting an older IDL alone does not establish compatibility.
 
-Лицензия нового кода — **GPL-3.0-or-later**, см. [`LICENSE.md`](LICENSE.md).
+## Further reading
+
+- [Build requirements and testing](TESTING.md)
+- [Samba sources and IDL generation](samba/README.md)
+- [C++17 RAII and Qt 5/6 examples](examples/cpp17/README.md)
+
+License: **GPL-3.0-or-later**; see [LICENSE.md](LICENSE.md).
