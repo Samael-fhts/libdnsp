@@ -19,14 +19,14 @@
    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-/* From Samba 4.22.11 librpc/ndr/ndr_dnsserver.c. Includes, flags types and
+/* From Samba 4.22.11 librpc/ndr/ndr_dnsserver.c. Includes and
  * formatting are adapted to the SDK; wire encoding/parsing is unchanged.
  */
 #include <ndr.h>
 #include <gen_ndr/ndr_dnsserver.h>
 
 enum ndr_err_code ndr_pull_DNS_RPC_RECORDS_ARRAY(struct ndr_pull *ndr,
-        dnsp_ndr_flags_type ndr_flags, struct DNS_RPC_RECORDS_ARRAY *rec)
+        ndr_flags_type ndr_flags, struct DNS_RPC_RECORDS_ARRAY *rec)
 {
     rec->count = 0;
     rec->rec = talloc_array(ndr->current_mem_ctx, struct DNS_RPC_RECORDS, rec->count);
@@ -49,7 +49,7 @@ enum ndr_err_code ndr_pull_DNS_RPC_RECORDS_ARRAY(struct ndr_pull *ndr,
 }
 
 enum ndr_err_code ndr_push_DNS_RPC_RECORDS_ARRAY(struct ndr_push *ndr,
-        dnsp_ndr_flags_type ndr_flags, const struct DNS_RPC_RECORDS_ARRAY *rec)
+        ndr_flags_type ndr_flags, const struct DNS_RPC_RECORDS_ARRAY *rec)
 {
     int i;
 
@@ -64,7 +64,7 @@ enum ndr_err_code ndr_push_DNS_RPC_RECORDS_ARRAY(struct ndr_push *ndr,
 
 
 enum ndr_err_code ndr_pull_DNS_RPC_RECORD_STRING(struct ndr_pull *ndr,
-        dnsp_ndr_flags_type ndr_flags, struct DNS_RPC_RECORD_STRING *rec)
+        ndr_flags_type ndr_flags, struct DNS_RPC_RECORD_STRING *rec)
 {
     rec->count = 0;
     rec->str = talloc_array(ndr->current_mem_ctx, struct DNS_RPC_NAME, rec->count);
@@ -86,7 +86,7 @@ enum ndr_err_code ndr_pull_DNS_RPC_RECORD_STRING(struct ndr_pull *ndr,
 }
 
 enum ndr_err_code ndr_push_DNS_RPC_RECORD_STRING(struct ndr_push *ndr,
-        dnsp_ndr_flags_type ndr_flags, const struct DNS_RPC_RECORD_STRING *rec)
+        ndr_flags_type ndr_flags, const struct DNS_RPC_RECORD_STRING *rec)
 {
     int i;
 

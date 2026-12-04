@@ -19,9 +19,7 @@
    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <dnsp_ndr_compat.h>
-
 enum ndr_err_code ndr_pull_DNS_RPC_RECORDS_ARRAY(struct ndr_pull *ndr,
-		dnsp_ndr_flags_type ndr_flags, struct DNS_RPC_RECORDS_ARRAY *rec);
+		ndr_flags_type ndr_flags, struct DNS_RPC_RECORDS_ARRAY *rec);
 enum ndr_err_code ndr_push_DNS_RPC_RECORDS_ARRAY(struct ndr_push *ndr,
-		dnsp_ndr_flags_type ndr_flags, const struct DNS_RPC_RECORDS_ARRAY *rec);
+		ndr_flags_type ndr_flags, const struct DNS_RPC_RECORDS_ARRAY *rec);

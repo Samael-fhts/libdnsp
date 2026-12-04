@@ -36,6 +36,9 @@ The 4.22 snapshot uses `headerhelper` and needs PIDL 4.22 or newer. CMake finds
 Do not use `pidl --version` to identify its Samba release: it reports an
 internal version such as `0.02`.
 
+Use a PIDL compatible with the build SDK. Generated C signatures are kept as
+emitted by PIDL, not rewritten to match the SDK.
+
 On every configuration, CMake checks generation of both IDLs in
 `<build>/CMakeFiles/pidl-check/`. If it fails, configuration stops and the
 diagnostic is saved in `output.log` in that directory. There is no automatic
@@ -59,11 +62,7 @@ code need a few build-time adjustments:
   `"gen_ndr/..."` becomes `<gen_ndr/...>`,
   `"../librpc/ndr/ndr_*.h"` becomes `<samba/ndr/ndr_*.h>`, and
   `"lib/util/time.h"` / `"lib/util/data_blob.h"` become `<util/...>`.
-- CMake checks whether the SDK provides `ndr_flags_type`. Generated `ndr_flags`
-  parameters use that type when available, otherwise `int`.
-- The helper headers include the build-only `dnsp_ndr_compat.h` adapter and
-  use `dnsp_ndr_flags_type` for the same SDK-dependent flag type.
-- `ndr/ndr_dnsserver.c` has adapted includes, flag types and formatting.
+- `ndr/ndr_dnsserver.c` has adapted includes and formatting.
   Its four functions handle record arrays and TXT strings whose size is
   determined by the enclosing NDR buffer; PIDL does not generate them.
 - `composite.h` has adapted dependencies and omits unused declarations.
@@ -71,6 +70,9 @@ code need a few build-time adjustments:
   install this context layout. libdnsp still relies on that internal layout.
 
 These adjustments do not change the wire format or NDR algorithms.
+The shared helper headers and functions retain Samba 4.22's `ndr_flags_type`;
+there is no fallback for SDKs without that type.
+
 libdnsp does not link directly to `libndr-samba-private-samba.so`; the remaining
 DNSP helpers come from the public `ndr_nbt` library. Public Samba libraries can
 still pull in private libraries as transitive dependencies.
@@ -129,8 +131,8 @@ Keep complete snapshots rather than mixing files or editing out attributes.
 ### Helper headers and connection context
 
 The two `ndr/` headers and `composite.h` come from the pinned ALT Samba object
-listed under IDL 4.22 above. Header hashes below refer to the **original Samba
-files**, before the local adapter changes described earlier.
+listed under IDL 4.22 above. The helper headers are copied without changes;
+their hashes match the original Samba files.
 
 | Local header | Original Samba path | Original SHA256 |
 |---|---|---|

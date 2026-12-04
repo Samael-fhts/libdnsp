@@ -61,25 +61,11 @@ if(DNSP_BUILD_LIBRARY)
     find_package(PIDL REQUIRED)
     dnsp_check_pidl("${DNSP_IDL_DIR}" "${DNSP_SAMBA_VERSION}")
     set(DNSP_GENERATED_DIR "${PROJECT_BINARY_DIR}/generated")
-    # PIDL 4.19 writes 'int ndr_flags'; newer generators use ndr_flags_type.
-    # Match the selected SDK's declaration, independently of the IDL snapshot
-    # and generator version. This only adapts C signatures, not the wire format.
-    include(CheckCSourceCompiles)
-    set(CMAKE_REQUIRED_LIBRARIES PkgConfig::SAMBA)
-    check_c_source_compiles("#include <ndr.h>\nint main(void) { ndr_flags_type flags = NDR_SCALARS; (void)flags; return 0; }"
-        DNSP_HAVE_NDR_FLAGS_TYPE)
-    unset(CMAKE_REQUIRED_LIBRARIES)
-    if(DNSP_HAVE_NDR_FLAGS_TYPE)
-        set(DNSP_NDR_FLAGS_TYPE ndr_flags_type)
-    else()
-        set(DNSP_NDR_FLAGS_TYPE int)
-    endif()
-    configure_file("${PROJECT_SOURCE_DIR}/cmake/dnsp_ndr_compat.h.in"
-        "${DNSP_GENERATED_DIR}/dnsp_ndr_compat.h" @ONLY)
+
     # Changing the selected snapshot or generator must invalidate Makefile
     # outputs too, even when both sets of IDL inputs predate those outputs.
     file(CONFIGURE OUTPUT "${PROJECT_BINARY_DIR}/ndr-config.txt"
-        CONTENT "SDK=@DNSP_SAMBA_VERSION@\nIDL=@DNSP_IDL_DIR@\nPIDL=@PIDL_EXECUTABLE@\nFLAGS=@DNSP_NDR_FLAGS_TYPE@\n" @ONLY)
+        CONTENT "SDK=@DNSP_SAMBA_VERSION@\nIDL=@DNSP_IDL_DIR@\nPIDL=@PIDL_EXECUTABLE@\n" @ONLY)
     set(ndr_outputs)
     foreach(name dnsp.h ndr_dnsp.h ndr_dnsp.c dnsserver.h ndr_dnsserver.h
             ndr_dnsserver.c ndr_dnsserver_c.h ndr_dnsserver_c.c)
@@ -89,7 +75,6 @@ if(DNSP_BUILD_LIBRARY)
         COMMAND "${CMAKE_COMMAND}"
             "-DPIDL_EXECUTABLE=${PIDL_EXECUTABLE}"
             "-DDNSP_IDL_DIR=${DNSP_IDL_DIR}"
-            "-DDNSP_NDR_FLAGS_TYPE=${DNSP_NDR_FLAGS_TYPE}"
             "-DDNSP_OUTPUT_DIR=${DNSP_GENERATED_DIR}/gen_ndr"
             "-DDNSP_STAGE_DIR=${PROJECT_BINARY_DIR}/pidl-stage"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateNdr.cmake"
