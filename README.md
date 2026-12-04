@@ -6,8 +6,8 @@ authentication.
 
 The public C API also works with C++ and exposes no Qt or Samba types.
 
-**Experimental:** the API and ABI are not stable. Zone management and record
-CRUD are implemented; NS and SOA records can be read but not modified.
+Zone management and record CRUD are implemented. NS and SOA records can be read
+but not modified.
 
 ## Build and test
 

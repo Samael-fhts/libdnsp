@@ -21,7 +21,6 @@ BuildRequires: pkgconfig(ndr) >= 3.0.1
 libdnsp provides a synchronous C API for managing DNS zones, nodes and
 resource records on Samba Active Directory domain controllers over MS-DNSP.
 The public headers are usable from C and C++ without Samba or Qt types.
-The API and ABI are preliminary.
 
 %package devel
 Summary: Development files for libdnsp
