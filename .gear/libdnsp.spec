@@ -43,15 +43,14 @@ C and C++ applications using libdnsp.
 
 %install
 %cmake_install
-install -D -m644 samba/README.md %buildroot%_docdir/%name-%version/SAMBA.md
+cp -p samba/README.md SAMBA.md
 
 %check
 # Only offline tests are registered with CTest; live DC tests are opt-in.
 %ctest
 
 %files
-%doc LICENSE.md README.md
-%doc %_docdir/%name-%version/SAMBA.md
+%doc LICENSE.md README.md SAMBA.md
 %_libdir/libdnsp.so.0
 %_libdir/libdnsp.so.0.*
 
