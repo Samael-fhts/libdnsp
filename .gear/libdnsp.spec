@@ -51,8 +51,7 @@ cp -p samba/README.md SAMBA.md
 
 %files
 %doc LICENSE.md README.md SAMBA.md
-%_libdir/libdnsp.so.0
-%_libdir/libdnsp.so.0.*
+%_libdir/libdnsp.so.*
 
 %files devel
 %doc TESTING.md

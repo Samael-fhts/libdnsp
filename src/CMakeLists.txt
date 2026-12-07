@@ -37,6 +37,7 @@ source_group("Header Files\\Public API" FILES
 
 add_dependencies(dnsp generate-ndr)
 
+# The release major version identifies the compatible ABI line.
 set_target_properties(dnsp PROPERTIES
     VERSION "${PROJECT_VERSION}"
     SOVERSION "${PROJECT_VERSION_MAJOR}"

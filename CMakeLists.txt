@@ -1,7 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.20)
 
-project(libdnsp VERSION 0.0.1 LANGUAGES C)
+# The spec is the single source of the release version.
+set(dnsp_spec_file "${CMAKE_CURRENT_SOURCE_DIR}/.gear/libdnsp.spec")
+file(STRINGS "${dnsp_spec_file}" dnsp_version_line REGEX "^Version:")
+if(NOT dnsp_version_line MATCHES "^Version:[ \t]*([0-9]+\\.[0-9]+\\.[0-9]+)[ \t]*$")
+    message(FATAL_ERROR "Expected a single Version: major.minor.patch in ${dnsp_spec_file}")
+endif()
+set(dnsp_version "${CMAKE_MATCH_1}")
+
+project(libdnsp VERSION "${dnsp_version}" LANGUAGES C)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${dnsp_spec_file}")
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
     message(FATAL_ERROR "Use an out-of-source build: cmake -S . -B build")

@@ -1,2 +1,2 @@
 spec: .gear/libdnsp.spec
-tar: . name=@name@-@version@ exclude=.gear
+tar: . name=@name@-@version@
