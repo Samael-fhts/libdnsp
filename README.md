@@ -14,7 +14,7 @@ but not modified.
 Requirements:
 
 - CMake 3.20+, a C11 compiler and pkg-config.
-- Samba SDK 4.19+, talloc, tevent and Kerberos development files.
+- Samba SDK 4.19+ and development packages for talloc, tevent and Kerberos.
 - A compatible Samba PIDL generator with its Perl modules.
 
 Tests also require a C++17 compiler and CTest (ALT package: `ctest`).
