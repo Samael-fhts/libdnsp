@@ -8,7 +8,7 @@
  *
  * The public interface is usable from C11 and C++ without Samba or Qt types.
  * Data structures are declared in types.h; status codes and diagnostics are
- * declared in error.h. The API and ABI are preliminary.
+ * declared in error.h.
  *
  * @section dnsp_calls Execution and client lifetime
  * All calls complete synchronously. Functions that contact the domain

@@ -225,4 +225,4 @@ SDK versions and CTest logs when testing in a clean environment.
 
 No CI-specific workflow is included. Agree on runners, package repositories and
 the live-test environment separately; keep secrets and production DC access out
-of ordinary builds. The API and ABI remain experimental.
+of ordinary builds.

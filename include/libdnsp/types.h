@@ -9,7 +9,7 @@
 
 /**
  * @file
- * Draft public data model. Functions are declared in <libdnsp/dnsp.h>.
+ * Public data model. Functions are declared in <libdnsp/dnsp.h>.
  * Complete opaque-object layouts are private and are not installed.
  *
  * Descriptions/options borrow their input pointers for the duration of a call.

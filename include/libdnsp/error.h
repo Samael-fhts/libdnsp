@@ -6,8 +6,8 @@
 
 /**
  * @file
- * Draft status and diagnostic types. Functions and their common error/output
- * contract are declared in <libdnsp/dnsp.h>. Neither API nor ABI is stable.
+ * Status and diagnostic types. Functions and their common error/output
+ * contract are declared in <libdnsp/dnsp.h>.
  */
 
 
