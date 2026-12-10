@@ -1,0 +1,287 @@
+{
+  "fixtures": [
+    {
+      "case": "record_a",
+      "file": "record_a.bin",
+      "input": {
+        "case": "record_a",
+        "data": {
+          "address": "192.0.2.10"
+        },
+        "ttl": 300,
+        "type": "A"
+      },
+      "ndr_type": "DNS_RPC_RECORD",
+      "sha256": "e8035cf24fb04933bc32c7f98dcc7c3939297e1595e56e598a1f78e76607f935",
+      "size": 28
+    },
+    {
+      "case": "record_aaaa",
+      "file": "record_aaaa.bin",
+      "input": {
+        "case": "record_aaaa",
+        "data": {
+          "address": "2001:db8::1"
+        },
+        "ttl": 301,
+        "type": "AAAA"
+      },
+      "ndr_type": "DNS_RPC_RECORD",
+      "sha256": "f535c0417acce7840956b6a6763f00ee634bde910a24bf297ab6e0f4d6a9d82b",
+      "size": 40
+    },
+    {
+      "case": "record_cname",
+      "file": "record_cname.bin",
+      "input": {
+        "case": "record_cname",
+        "data": {
+          "target": "Target.Example.ORG"
+        },
+        "ttl": 302,
+        "type": "CNAME"
+      },
+      "ndr_type": "DNS_RPC_RECORD",
+      "sha256": "098bde91df902174f3e91c1eecc2eff87f1d7bf724f628cb58dd7bbaddc22ad2",
+      "size": 43
+    },
+    {
+      "case": "record_ptr",
+      "file": "record_ptr.bin",
+      "input": {
+        "case": "record_ptr",
+        "data": {
+          "target": "Host.Example.ORG."
+        },
+        "ttl": 303,
+        "type": "PTR"
+      },
+      "ndr_type": "DNS_RPC_RECORD",
+      "sha256": "40fafb7f43eea4b8e611f2c12fcc805b3879bebe6f3185f7207a0569723c2929",
+      "size": 42
+    },
+    {
+      "case": "record_mx",
+      "file": "record_mx.bin",
+      "input": {
+        "case": "record_mx",
+        "data": {
+          "exchange": "MAIL.Example.Org",
+          "preference": 23
+        },
+        "ttl": 654,
+        "type": "MX"
+      },
+      "ndr_type": "DNS_RPC_RECORD",
+      "sha256": "454f74660ddd3c70eb7a32d7d051cc7a8e63304cbcb6b9426b29707fea2b389e",
+      "size": 43
+    },
+    {
+      "case": "record_srv",
+      "file": "record_srv.bin",
+      "input": {
+        "case": "record_srv",
+        "data": {
+          "port": 389,
+          "priority": 10,
+          "target": "DC.Example.ORG.",
+          "weight": 20
+        },
+        "ttl": 0,
+        "type": "SRV"
+      },
+      "ndr_type": "DNS_RPC_RECORD",
+      "sha256": "909f011ff4575b0cec87d217b3d34b882c2b90cd930000383e81660b5cdeb361",
+      "size": 46
+    },
+    {
+      "case": "record_txt",
+      "file": "record_txt.bin",
+      "input": {
+        "case": "record_txt",
+        "data": {
+          "strings": [
+            "first",
+            "",
+            "third part"
+          ]
+        },
+        "ttl": 600,
+        "type": "TXT"
+      },
+      "ndr_type": "DNS_RPC_RECORD",
+      "sha256": "a05a65468383b16aa938bf22561d4f7c534735019ce95e99978a2468384b45f1",
+      "size": 42
+    },
+    {
+      "case": "record_ns",
+      "file": "record_ns.bin",
+      "input": {
+        "case": "record_ns",
+        "data": {
+          "target": "NS1.Example.ORG."
+        },
+        "ttl": 3600,
+        "type": "NS"
+      },
+      "ndr_type": "DNS_RPC_RECORD",
+      "sha256": "632ff063aa6b3c346b868d0dec758da0ce85d6561b67369e3a46ad1b0de69436",
+      "size": 41
+    },
+    {
+      "case": "record_soa",
+      "file": "record_soa.bin",
+      "input": {
+        "case": "record_soa",
+        "data": {
+          "administrator": "HostMaster.Example.ORG.",
+          "expire": 86400,
+          "minimum_ttl": 300,
+          "primary": "NS1.Example.ORG",
+          "refresh": 900,
+          "retry": 600,
+          "serial": 2026121001
+        },
+        "ttl": 7200,
+        "type": "SOA"
+      },
+      "ndr_type": "DNS_RPC_RECORD",
+      "sha256": "29d499f08100e932220cb8a72a806f7f5f0c16a832aa4d1db0ad0091f3d7841c",
+      "size": 84
+    },
+    {
+      "case": "record_txt_long",
+      "file": "record_txt_long.bin",
+      "input": {
+        "case": "record_txt_long",
+        "data": {
+          "strings": [
+            "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          ]
+        },
+        "ttl": 601,
+        "type": "TXT"
+      },
+      "ndr_type": "DNS_RPC_RECORD",
+      "sha256": "402838c84b4e1ee2bc017d050680ef5de378ca6359d9120f95c5deccc9fcd03f",
+      "size": 280
+    },
+    {
+      "case": "array_empty",
+      "file": "array_empty.bin",
+      "input": {
+        "case": "array_empty",
+        "nodes": []
+      },
+      "ndr_type": "DNS_RPC_RECORDS_ARRAY",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    {
+      "case": "array_empty_node",
+      "file": "array_empty_node.bin",
+      "input": {
+        "case": "array_empty_node",
+        "nodes": [
+          {
+            "children": 2,
+            "name": "branch",
+            "records": []
+          }
+        ]
+      },
+      "ndr_type": "DNS_RPC_RECORDS_ARRAY",
+      "sha256": "40cf91da839d273a36edc6303fcc6e34ed4f9eaad2bd77d1413ce05f9c851a0d",
+      "size": 20
+    },
+    {
+      "case": "array_single",
+      "file": "array_single.bin",
+      "input": {
+        "case": "array_single",
+        "nodes": [
+          {
+            "children": 0,
+            "name": "www",
+            "records": [
+              "record_a"
+            ]
+          }
+        ]
+      },
+      "ndr_type": "DNS_RPC_RECORDS_ARRAY",
+      "sha256": "f9cd6c963b74a606bab0512aefdd7beddddebe0d1b366307ac1b1fb822e26feb",
+      "size": 44
+    },
+    {
+      "case": "array_multiple_records",
+      "file": "array_multiple_records.bin",
+      "input": {
+        "case": "array_multiple_records",
+        "nodes": [
+          {
+            "children": 0,
+            "name": "www",
+            "records": [
+              "record_a",
+              "record_aaaa",
+              "record_txt"
+            ]
+          }
+        ]
+      },
+      "ndr_type": "DNS_RPC_RECORDS_ARRAY",
+      "sha256": "e88c5812063e7b8f23f1c825bac973ffe0bcd9ec3871ed6881527cd121782513",
+      "size": 128
+    },
+    {
+      "case": "array_children",
+      "file": "array_children.bin",
+      "input": {
+        "case": "array_children",
+        "nodes": [
+          {
+            "children": 1,
+            "name": "a",
+            "records": []
+          },
+          {
+            "children": 0,
+            "name": "www",
+            "records": [
+              "record_a",
+              "record_aaaa",
+              "record_txt"
+            ]
+          },
+          {
+            "children": 0,
+            "name": "_ldap._tcp",
+            "records": [
+              "record_srv"
+            ]
+          }
+        ]
+      },
+      "ndr_type": "DNS_RPC_RECORDS_ARRAY",
+      "sha256": "0c60518bf77bcbad2772819f11d3522761f40c45bb24d44c344f0f8ddfd14e58",
+      "size": 216
+    }
+  ],
+  "format_version": 1,
+  "generator": "generate.py",
+  "generator_sha256": "728e3114d6951e099967472627ea767eb4aa7fac599accf6a12ef4e5d6783a57",
+  "record_header": {
+    "dwFlags": 240,
+    "dwReserved": 0,
+    "dwSerial": 42,
+    "dwTimeStamp": 0
+  },
+  "reference": {
+    "encoding": "NDR32, little-endian (native ndr_pack defaults)",
+    "implementation": "Samba",
+    "module": "samba.dcerpc.dnsserver",
+    "scope": "Structure buffers, not complete RPC messages or LDAP dnsRecord values",
+    "version": "4.22.11-alt4"
+  }
+}

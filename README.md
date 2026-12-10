@@ -36,6 +36,7 @@ remain unverified; selecting an older IDL alone does not establish compatibility
 ## Further reading
 
 - [Build requirements and testing](TESTING.md)
+- [NDR decoding fixtures and tests](tests/fixtures/ndr/README.md)
 - [Samba sources and IDL generation](samba/README.md)
 - [C++17 RAII and Qt 5/6 examples](examples/cpp17/README.md)
 

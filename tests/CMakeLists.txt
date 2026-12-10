@@ -54,6 +54,46 @@ foreach(case IN ITEMS names_normalization names_owners names_reverse conversions
     set_tests_properties(dnsp.internal.${case} PROPERTIES LABELS "local;unit" TIMEOUT 20)
 endforeach()
 
+# Decode frozen output from installed Samba, using the production NDR sources.
+# No Python bindings or fixture generation are needed during configure/build/test.
+add_executable(dnsp_test_ndr ndr.c
+    "${PROJECT_SOURCE_DIR}/src/dnsp_name.c"
+    "${PROJECT_SOURCE_DIR}/src/dnsp_record_convert.c"
+    "${PROJECT_SOURCE_DIR}/src/dnsp_record.c"
+    "${PROJECT_SOURCE_DIR}/src/dnsp_result.c"
+    "${PROJECT_SOURCE_DIR}/src/dnsp_zone.c"
+    "${PROJECT_SOURCE_DIR}/src/dnsp_error.c"
+    "${PROJECT_SOURCE_DIR}/samba/ndr/ndr_dnsserver.c"
+    "${DNSP_GENERATED_DIR}/gen_ndr/ndr_dnsp.c"
+    "${DNSP_GENERATED_DIR}/gen_ndr/ndr_dnsserver.c"
+)
+target_compile_features(dnsp_test_ndr PRIVATE c_std_11)
+target_include_directories(dnsp_test_ndr PRIVATE
+    "${PROJECT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/src"
+    "${PROJECT_SOURCE_DIR}"
+    "${DNSP_GENERATED_DIR}"
+)
+target_link_libraries(dnsp_test_ndr PRIVATE PkgConfig::SAMBA "${DNSP_SAMBA_ERRORS_LIBRARY}")
+add_dependencies(dnsp_test_ndr generate-ndr)
+
+set(ndr_fixture_dir "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/ndr")
+foreach(case IN ITEMS record_a record_aaaa record_cname record_ptr record_mx
+        record_srv record_txt record_ns record_soa record_txt_long array_empty
+        array_empty_node array_single array_multiple_records array_children)
+    add_test(NAME dnsp.ndr.${case}
+        COMMAND dnsp_test_ndr "${case}" "${ndr_fixture_dir}/${case}.bin")
+    set_tests_properties(dnsp.ndr.${case} PROPERTIES LABELS "local;unit;ndr" TIMEOUT 20)
+endforeach()
+add_test(NAME dnsp.ndr.truncated_record
+    COMMAND dnsp_test_ndr truncated_record "${ndr_fixture_dir}/record_a.bin")
+add_test(NAME dnsp.ndr.truncated_array
+    COMMAND dnsp_test_ndr truncated_array "${ndr_fixture_dir}/array_single.bin")
+add_test(NAME dnsp.ndr.trailing_record
+    COMMAND dnsp_test_ndr trailing_record "${ndr_fixture_dir}/record_a.bin")
+set_tests_properties(dnsp.ndr.truncated_record dnsp.ndr.truncated_array dnsp.ndr.trailing_record
+    PROPERTIES LABELS "local;unit;ndr" TIMEOUT 20)
+
 # Real event-loop waiting, with generated send/recv replaced by local replies.
 add_executable(dnsp_tevent_baseline tevent_baseline.c)
 target_link_libraries(dnsp_tevent_baseline PRIVATE PkgConfig::SAMBA)
