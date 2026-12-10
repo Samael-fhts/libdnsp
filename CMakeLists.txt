@@ -21,6 +21,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 option(DNSP_BUILD_LIBRARY "Build the library with the Samba SDK" ON)
 option(DNSP_BUILD_TESTS "Build local and opt-in live C/C++ tests" OFF)
+option(DNSP_BUILD_TOOLS "Build developer CLI tools without installing them" OFF)
 
 if(DNSP_BUILD_LIBRARY)
     find_package(PkgConfig REQUIRED)
@@ -97,6 +98,14 @@ if(DNSP_BUILD_LIBRARY)
     add_custom_target(generate-ndr DEPENDS ${ndr_outputs})
 
     add_subdirectory(src)
+endif()
+
+if(DNSP_BUILD_TOOLS)
+    if(NOT DNSP_BUILD_LIBRARY)
+        message(FATAL_ERROR "DNSP_BUILD_TOOLS requires DNSP_BUILD_LIBRARY")
+    endif()
+
+    add_subdirectory(cli_tools)
 endif()
 
 if(DNSP_BUILD_TESTS)

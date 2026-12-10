@@ -39,5 +39,6 @@ remain unverified; selecting an older IDL alone does not establish compatibility
 - [NDR decoding fixtures and tests](tests/fixtures/ndr/README.md)
 - [Samba sources and IDL generation](samba/README.md)
 - [C++17 RAII and Qt 5/6 examples](examples/cpp17/README.md)
+- [Developer CLI: build-tree zone and record administration](cli_tools/README.md)
 
 License: **GPL-3.0-or-later**; see [LICENSE.md](LICENSE.md).
