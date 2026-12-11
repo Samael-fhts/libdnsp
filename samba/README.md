@@ -7,7 +7,7 @@ decoders and RPC client code, which libdnsp builds against the Samba SDK.
 | Path | Purpose |
 |---|---|
 | `idl/4.19/`, `idl/4.21/`, `idl/4.22/` | Complete IDL snapshots for different SDK versions. |
-| `ndr/` | Hand-written NDR helpers and declarations that PIDL-generated code needs. |
+| `ndr/4.19/`, `ndr/4.20/` | SDK-selected hand-written NDR helpers and declarations that PIDL-generated code needs. |
 | `composite.h` | A private connection-context layout needed to wait for connection completion with a timeout. |
 
 Original license and copyright notices are retained. The GPLv3 text is in
@@ -53,6 +53,26 @@ The build generates its actual C files in `<build>/generated/gen_ndr/`:
 All inputs are local. Configuration and compilation download nothing, and
 generated files are not stored in Git.
 
+## How the build chooses NDR helpers
+
+Each helper directory contains `ndr_dnsp.h`, `ndr_dnsserver.h` and
+`ndr_dnsserver.c`. CMake selects the complete set from the build SDK version:
+
+| Samba SDK | Helper directory | NDR flag parameter |
+|---|---|---|
+| 4.19 | `ndr/4.19/` | `int` |
+| 4.20 or newer | `ndr/4.20/` | `ndr_flags_type` |
+
+The directory names identify the minimum SDK version for each set, not the IDL
+variant. In particular, SDK 4.20 uses IDL 4.19 but helpers 4.20. Overriding
+`DNSP_IDL_VARIANT` does not change the helper selection.
+
+The selected headers are copied without changes to
+`<build>/generated/samba/ndr/`, keeping the generated include paths stable.
+The library and NDR tests compile `ndr_dnsserver.c` from the same selected
+source directory. There are no compatibility typedefs or generated-signature
+rewrites, and these private headers are not installed.
+
 ## Local changes to Samba code
 
 The IDL snapshots are copied **without changes**. The C helpers and generated
@@ -62,16 +82,15 @@ code need a few build-time adjustments:
   `"gen_ndr/..."` becomes `<gen_ndr/...>`,
   `"../librpc/ndr/ndr_*.h"` becomes `<samba/ndr/ndr_*.h>`, and
   `"lib/util/time.h"` / `"lib/util/data_blob.h"` become `<util/...>`.
-- `ndr/ndr_dnsserver.c` has adapted includes and formatting.
+- Each version of `ndr_dnsserver.c` has adapted includes and formatting.
   Its four functions handle record arrays and TXT strings whose size is
   determined by the enclosing NDR buffer; PIDL does not generate them.
 - `composite.h` has adapted dependencies and omits unused declarations.
   The public SDK declares the connection send/receive functions but does not
   install this context layout. libdnsp still relies on that internal layout.
 
-These adjustments do not change the wire format or NDR algorithms.
-The shared helper headers and functions retain Samba 4.22's `ndr_flags_type`;
-there is no fallback for SDKs without that type.
+These adjustments do not change the wire format or NDR algorithms. Each helper
+set retains its upstream function signatures and flag type.
 
 libdnsp does not link directly to `libndr-samba-private-samba.so`; the remaining
 DNSP helpers come from the public `ndr_nbt` library. Public Samba libraries can
@@ -128,26 +147,43 @@ The 4.19 and 4.21 `.idl` files are identical, but 4.19's `idl_types.h` lacks
 `headerhelper`, while `misc.idl` also differs in `KRB5_EDATA_NTSTATUS`.
 Keep complete snapshots rather than mixing files or editing out attributes.
 
-### Helper headers and connection context
+### NDR helpers 4.19
 
-The two `ndr/` headers and `composite.h` come from the pinned ALT Samba object
-listed under IDL 4.22 above. The helper headers are copied without changes;
-their hashes match the original Samba files.
+- Local directory: `ndr/4.19/`
+- Source: upstream Samba, `librpc/ndr/`
+- Tag: `samba-4.19.9`
+- Commit: `7eabe40bfe551ae5fba043e6ca7ca529593a61de`
 
-| Local header | Original Samba path | Original SHA256 |
-|---|---|---|
-| `ndr/ndr_dnsp.h` | `librpc/ndr/ndr_dnsp.h` | `6ce6e3e219c553124ff0f644d9efac7ab45dca6da8e7ba550afe624cd1aab282` |
-| `ndr/ndr_dnsserver.h` | `librpc/ndr/ndr_dnsserver.h` | `08f970755b9c1141c76c873c64e012bf16afd56e6561b90af9395179a337d0c4` |
+| File | Original SHA256 |
+|---|---|
+| `ndr_dnsp.h` | `a579c6c1b87ba6b068acb26654b9774cd017824166cc4d9f6909961248a9108e` |
+| `ndr_dnsserver.h` | `95bdb82c526d782e6456a2f873cefe01b2e4a0e20c3a8c7599e24f1d0a0f4df6` |
+| `ndr_dnsserver.c` | `603f7f04fa6fb297098965973a648b3c825f7cb6b5ab0f24176c0fa3798947ce` |
 
-`composite.h` comes from `source4/libcli/composite/composite.h`.
+### NDR helpers 4.20
 
-### Hand-written NDR handlers
+- Local directory: `ndr/4.20/`
+- Source: upstream Samba, `librpc/ndr/`
+- Tag: `samba-4.20.8`
+- Commit: `74506c7ad6caa0127e34b40b437c1dd2cb530c72`
 
-- Local file: `ndr/ndr_dnsserver.c`
-- Source: upstream Samba, `librpc/ndr/ndr_dnsserver.c`
-- Tag: `samba-4.22.11`
-- Commit: `2750ed68433690b5f72c54ae54226e89ee1b9d74`
-- Original SHA256: `481ce7783fdf229be45ddf95f32df1ecc38b698edd5eea91d4eca5263b24aec8`
+These three upstream files are also byte-identical in `samba-4.21.10` and
+`samba-4.22.11`, so no duplicate sets are needed for those SDKs.
+
+| File | Original SHA256 |
+|---|---|
+| `ndr_dnsp.h` | `6ce6e3e219c553124ff0f644d9efac7ab45dca6da8e7ba550afe624cd1aab282` |
+| `ndr_dnsserver.h` | `08f970755b9c1141c76c873c64e012bf16afd56e6561b90af9395179a337d0c4` |
+| `ndr_dnsserver.c` | `481ce7783fdf229be45ddf95f32df1ecc38b698edd5eea91d4eca5263b24aec8` |
+
+Both sets' headers are copied byte-for-byte. The C files have only the local
+include, comment and formatting adaptations described above; the table hashes
+identify the original upstream files, not the adapted C copies.
+
+### Connection context
+
+`composite.h` comes from `source4/libcli/composite/composite.h` in the pinned
+ALT Samba object listed under IDL 4.22 above.
 
 ### Generators used for verification
 

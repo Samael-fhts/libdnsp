@@ -30,8 +30,9 @@ ctest --test-dir build --output-on-failure
 
 The default tests run offline and do not modify DNS. Live tests are opt-in.
 
-Build and live checks have passed with SDK 4.22.11. Real SDK 4.19–4.21 builds
-remain unverified; selecting an older IDL alone does not establish compatibility.
+Build and offline checks have passed on x86_64 with SDK 4.19.9 (p10) and
+4.22.11 (p11); live checks used SDK 4.22.11. SDK 4.20–4.21 builds remain
+unverified; selecting an older IDL alone does not establish compatibility.
 
 ## Further reading
 

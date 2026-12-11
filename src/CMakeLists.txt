@@ -22,7 +22,7 @@ add_library(dnsp SHARED
     dnsp_error.c
     dnsp_rpc.c
     libdnsp.map
-    "${PROJECT_SOURCE_DIR}/samba/ndr/ndr_dnsserver.c"
+    "${DNSP_NDR_HELPERS_DIR}/ndr_dnsserver.c"
     "${DNSP_GENERATED_DIR}/gen_ndr/ndr_dnsp.c"
     "${DNSP_GENERATED_DIR}/gen_ndr/ndr_dnsserver.c"
     "${DNSP_GENERATED_DIR}/gen_ndr/ndr_dnsserver_c.c"

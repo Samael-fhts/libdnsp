@@ -68,14 +68,30 @@ if(DNSP_BUILD_LIBRARY)
     set(DNSP_IDL_DIR "${PROJECT_SOURCE_DIR}/samba/idl/${idl_variant}")
     message(STATUS "Samba SDK ${DNSP_SAMBA_VERSION}: using IDL ${idl_variant} (${DNSP_IDL_VARIANT})")
 
+    # Helper signatures follow the SDK, independently of an IDL override.
+    # Samba 4.20 introduced ndr_flags_type in place of int ndr_flags.
+    if(DNSP_SAMBA_VERSION VERSION_LESS 4.20)
+        set(ndr_variant 4.19)
+    else()
+        set(ndr_variant 4.20)
+    endif()
+    set(DNSP_NDR_HELPERS_DIR "${PROJECT_SOURCE_DIR}/samba/ndr/${ndr_variant}")
+    message(STATUS "Samba SDK ${DNSP_SAMBA_VERSION}: using NDR helpers ${ndr_variant}")
+
     find_package(PIDL REQUIRED)
     dnsp_check_pidl("${DNSP_IDL_DIR}" "${DNSP_SAMBA_VERSION}")
     set(DNSP_GENERATED_DIR "${PROJECT_BINARY_DIR}/generated")
 
+    # Keep generated includes stable while exposing only the selected headers.
+    foreach(header ndr_dnsp.h ndr_dnsserver.h)
+        configure_file("${DNSP_NDR_HELPERS_DIR}/${header}"
+            "${DNSP_GENERATED_DIR}/samba/ndr/${header}" COPYONLY)
+    endforeach()
+
     # Changing the selected snapshot or generator must invalidate Makefile
     # outputs too, even when both sets of IDL inputs predate those outputs.
     file(CONFIGURE OUTPUT "${PROJECT_BINARY_DIR}/ndr-config.txt"
-        CONTENT "SDK=@DNSP_SAMBA_VERSION@\nIDL=@DNSP_IDL_DIR@\nPIDL=@PIDL_EXECUTABLE@\n" @ONLY)
+        CONTENT "SDK=@DNSP_SAMBA_VERSION@\nIDL=@DNSP_IDL_DIR@\nHELPERS=@DNSP_NDR_HELPERS_DIR@\nPIDL=@PIDL_EXECUTABLE@\n" @ONLY)
     set(ndr_outputs)
     foreach(name dnsp.h ndr_dnsp.h ndr_dnsp.c dnsserver.h ndr_dnsserver.h
             ndr_dnsserver.c ndr_dnsserver_c.h ndr_dnsserver_c.c)

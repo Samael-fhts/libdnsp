@@ -31,10 +31,11 @@ To inspect dependency versions:
 pkg-config --modversion ndr dcerpc samba-util talloc tevent krb5
 ```
 
-Build and live checks have passed with Samba **4.22.11-alt4**. Do not mix SDK
-headers and libraries from different builds.
+Build and offline checks have passed on x86_64 with Samba **4.19.9-alt12**
+in a p10 hasher and **4.22.11-alt4** on p11. Live checks used SDK 4.22.11-alt4.
+Do not mix SDK headers and libraries from different builds.
 
-Real SDK 4.19–4.21 builds, Samba 4.23, other architectures and Windows DNS Server
+Real SDK 4.20–4.21 builds, Samba 4.23, other architectures and Windows DNS Server
 remain unverified. Older IDL/PIDL checks on SDK 4.22 do not validate older SDKs.
 Having ADMC installed on a system does not prove it can also run libdnsp.
 
@@ -46,6 +47,11 @@ library paths. Its runtime libraries must remain available to the loader.
 By default, `DNSP_IDL_VARIANT=AUTO` reads the SDK's `samba/version.h`: SDK 4.19–4.20
 selects IDL 4.19, SDK 4.21 selects IDL 4.21, and SDK 4.22+ selects IDL 4.22.
 The remote DC, `.pc` versions and `pidl --version` do not identify the build SDK.
+
+Hand-written NDR helpers are selected independently: SDK 4.19 uses helpers 4.19
+with `int` flags, while SDK 4.20+ uses helpers 4.20 with `ndr_flags_type`.
+An IDL override never changes the helper selection. The library and NDR tests
+use the same selected sources and headers; generated signatures are not rewritten.
 
 CMake finds `pidl` in `PATH`. To select another installed generator:
 

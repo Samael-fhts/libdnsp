@@ -63,7 +63,7 @@ add_executable(dnsp_test_ndr ndr.c
     "${PROJECT_SOURCE_DIR}/src/dnsp_result.c"
     "${PROJECT_SOURCE_DIR}/src/dnsp_zone.c"
     "${PROJECT_SOURCE_DIR}/src/dnsp_error.c"
-    "${PROJECT_SOURCE_DIR}/samba/ndr/ndr_dnsserver.c"
+    "${DNSP_NDR_HELPERS_DIR}/ndr_dnsserver.c"
     "${DNSP_GENERATED_DIR}/gen_ndr/ndr_dnsp.c"
     "${DNSP_GENERATED_DIR}/gen_ndr/ndr_dnsserver.c"
 )

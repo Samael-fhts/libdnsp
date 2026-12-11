@@ -44,11 +44,12 @@ the C tests have their own explicit expected values and need no JSON parser.
 | `array_multiple_records.bin` | One node with A, AAAA and TXT records |
 | `array_children.bin` | Three nodes with different name lengths and record counts |
 
-The array and TXT fixtures exercise hand-written NDR helpers from
-`samba/ndr/ndr_dnsserver.c` as well as PIDL-generated codecs. The tests also
-derive truncated inputs and a record with trailing data in memory; no separate
-malformed binaries are stored. Truncation checks cover every strict prefix of
-the A-record buffer and every nonempty strict prefix of the single-node array:
+The array and TXT fixtures exercise the SDK-selected hand-written NDR helpers
+from `samba/ndr/4.19/` or `samba/ndr/4.20/` as well as PIDL-generated codecs.
+The tests also derive truncated inputs and a record with trailing data in
+memory; no separate malformed binaries are stored. Truncation checks cover
+every strict prefix of the A-record buffer and every nonempty strict prefix
+of the single-node array:
 both incomplete headers and incomplete payloads must be rejected. A zero-byte
 array is valid and is checked separately, not treated as malformed.
 

@@ -19,7 +19,7 @@
    along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-/* From Samba 4.22.11 librpc/ndr/ndr_dnsserver.c. Includes and
+/* From Samba 4.20.8 librpc/ndr/ndr_dnsserver.c. Includes and
  * formatting are adapted to the SDK; wire encoding/parsing is unchanged.
  */
 #include <ndr.h>
