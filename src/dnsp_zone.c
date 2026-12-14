@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "dnsp_private.h"
 
+#include <arpa/inet.h>
 #include <string.h>
 
 static dnsp_zone_type zone_type(uint32_t type)
@@ -47,6 +48,133 @@ static dnsp_zone_update_mode update_mode(enum dns_zone_update mode)
     default:
         return DNSP_ZONE_UPDATES_UNKNOWN;
     }
+}
+
+static dnsp_zone_transfer_policy transfer_policy(enum DNS_ZONE_SECONDARY_SECURITY policy)
+{
+    switch (policy) {
+    case DNS_ZONE_SECSECURE_NO_SECURITY:
+        return DNSP_ZONE_TRANSFER_ANY;
+    case DNS_ZONE_SECSECURE_NS_ONLY:
+        return DNSP_ZONE_TRANSFER_NS_ONLY;
+    case DNS_ZONE_SECSECURE_LIST_ONLY:
+        return DNSP_ZONE_TRANSFER_LIST_ONLY;
+    case DNS_ZONE_SECSECURE_NO_XFER:
+        return DNSP_ZONE_TRANSFER_DISABLED;
+    default:
+        return DNSP_ZONE_TRANSFER_UNKNOWN;
+    }
+}
+
+static dnsp_zone_notify_policy notify_policy(enum DNS_ZONE_NOTIFY_LEVEL policy)
+{
+    switch (policy) {
+    case DNS_ZONE_NOTIFY_OFF:
+        return DNSP_ZONE_NOTIFY_DISABLED;
+    case DNS_ZONE_NOTIFY_ALL_SECONDARIES:
+        return DNSP_ZONE_NOTIFY_ALL_SECONDARIES;
+    case DNS_ZONE_NOTIFY_LIST_ONLY:
+        return DNSP_ZONE_NOTIFY_LIST_ONLY;
+    default:
+        return DNSP_ZONE_NOTIFY_UNKNOWN;
+    }
+}
+
+static bool copy_address_list(TALLOC_CTX *ctx, const struct DNS_ADDR_ARRAY *src,
+                              dnsp_address_list *dst, dnsp_error *error)
+{
+    char **addresses;
+
+    if (!src || src->AddrCount == 0) {
+        return true;
+    }
+    if (src->MaxCount != src->AddrCount || !src->AddrArray) {
+        goto malformed;
+    }
+
+    addresses = talloc_zero_array(ctx, char *, src->AddrCount);
+    if (!addresses) {
+        goto nomem;
+    }
+    for (size_t i = 0; i < src->AddrCount; ++i) {
+        const unsigned char *sa = (const unsigned char *)src->AddrArray[i].MaxSa;
+        uint16_t family = (uint16_t)sa[0] | ((uint16_t)sa[1] << 8);
+        char text[INET6_ADDRSTRLEN];
+        const void *address;
+        int native_family;
+
+        /* These are Windows sockaddr families, not the host's AF_INET6 (10). */
+        if (family == 2) {
+            native_family = AF_INET;
+            address = sa + 4;
+        } else if (family == 23) {
+            native_family = AF_INET6;
+            address = sa + 8;
+        } else {
+            goto malformed;
+        }
+        if ((src->Family != 0 && src->Family != family) ||
+            !inet_ntop(native_family, address, text, sizeof(text))) {
+            goto malformed;
+        }
+
+        addresses[i] = talloc_strdup(addresses, text);
+        if (!addresses[i]) {
+            goto nomem;
+        }
+    }
+
+    dst->addresses = (const char *const *)addresses;
+    dst->count = src->AddrCount;
+    return true;
+
+malformed:
+    dnsp_error_set(error, DNSP_ERROR_INVALID_RESPONSE, 0, 0, "Invalid zone address list");
+    return false;
+
+nomem:
+    dnsp_error_set(error, DNSP_ERROR_NO_MEMORY, 0, 0, "Cannot copy zone address list");
+    return false;
+}
+
+static bool copy_properties(dnsp_zone *zone, const struct DNS_RPC_ZONE_INFO_LONGHORN *raw,
+                            dnsp_error *error)
+{
+    dnsp_zone_properties *dst = &zone->properties;
+
+    dst->rpc_structure_version = raw->dwRpcStructureVersion;
+    dst->directory_partition_flags = raw->dwDpFlags;
+    dst->aging.enabled = raw->fAging != 0;
+    dst->aging.no_refresh_interval_hours = raw->dwNoRefreshInterval;
+    dst->aging.refresh_interval_hours = raw->dwRefreshInterval;
+    dst->aging.available_for_scavenge_time_hours = raw->dwAvailForScavengeTime;
+    dst->transfer.policy = transfer_policy(raw->fSecureSecondaries);
+    dst->transfer.notify_policy = notify_policy(raw->fNotifyLevel);
+    dst->forwarding.timeout_seconds = raw->dwForwarderTimeout;
+    dst->forwarding.is_slave = raw->fForwarderSlave != 0;
+    dst->storage.is_auto_created = raw->fAutoCreated != 0;
+    dst->storage.uses_wins = raw->fUseWins != 0;
+    dst->storage.uses_nbstat = raw->fUseNbstat != 0;
+    dst->status.last_successful_soa_check = raw->dwLastSuccessfulSoaCheck;
+    dst->status.last_successful_transfer = raw->dwLastSuccessfulXfr;
+    dst->status.last_transfer_attempt = raw->dwLastXfrAttempt;
+    dst->status.last_transfer_result = raw->dwLastXfrResult;
+    dst->status.is_queued_for_background_load = raw->fQueuedForBackgroundLoad != 0;
+    dst->status.is_background_loading = raw->fBackgroundLoadInProgress != 0;
+
+    if (raw->pszDataFile) {
+        dst->storage.data_file = talloc_strdup(zone, raw->pszDataFile);
+        if (!dst->storage.data_file) {
+            dnsp_error_set(error, DNSP_ERROR_NO_MEMORY, 0, 0, "Cannot copy zone file name");
+            return false;
+        }
+    }
+
+    return copy_address_list(zone, raw->aipMasters, &dst->transfer.masters, error) &&
+        copy_address_list(zone, raw->aipSecondaries, &dst->transfer.secondaries, error) &&
+        copy_address_list(zone, raw->aipNotify, &dst->transfer.notify_servers, error) &&
+        copy_address_list(zone, raw->aipScavengeServers, &dst->aging.scavenge_servers, error) &&
+        copy_address_list(zone, raw->aipLocalMasters, &dst->transfer.local_masters, error);
 }
 
 
@@ -226,6 +354,10 @@ dnsp_zone *dnsp_zone_query(dnsp_client *client, const char *zone_name, dnsp_erro
         if (!zone->info.directory_dn) {
             goto zone_nomem;
         }
+    }
+
+    if (!copy_properties(zone, raw, error)) {
+        goto fail;
     }
 
     talloc_free(tmp);

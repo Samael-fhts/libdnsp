@@ -72,6 +72,19 @@ dnsp_zone_info dnsp_zone_get_info(const dnsp_zone *zone, dnsp_error *error)
     return zone->info;
 }
 
+const dnsp_zone_properties *dnsp_zone_get_properties(const dnsp_zone *zone, dnsp_error *error)
+{
+    if (!dnsp_error_begin(error)) {
+        return NULL;
+    }
+    if (!zone) {
+        dnsp_error_set(error, DNSP_ERROR_INVALID_ARGUMENT, 0, 0, "Zone is NULL");
+        return NULL;
+    }
+
+    return &zone->properties;
+}
+
 
 
 dnsp_node_info dnsp_node_list_get(const dnsp_node_list *nodes, size_t index, dnsp_error *error)

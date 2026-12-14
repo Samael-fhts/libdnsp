@@ -10,6 +10,10 @@ int main(void)
     dnsp_record_view input = {0}, output = {0};
     dnsp_record *record;
 
+    if (dnsp_zone_get_properties(NULL, &error) != NULL || error.code != DNSP_ERROR_INVALID_ARGUMENT) {
+        return 1;
+    }
+
     input.type = DNSP_TYPE_MX;
     input.ttl_seconds = 300;
     input.data.mx.preference = 10;

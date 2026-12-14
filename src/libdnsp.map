@@ -10,6 +10,7 @@
         dnsp_zone_list_free;
         dnsp_zone_query;
         dnsp_zone_get_info;
+        dnsp_zone_get_properties;
         dnsp_zone_free;
         dnsp_zone_create;
         dnsp_zone_delete;

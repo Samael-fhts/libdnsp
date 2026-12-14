@@ -478,6 +478,90 @@ static void print_optional(const char *label, const char *text)
     putchar('\n');
 }
 
+static const char *transfer_policy_name(dnsp_zone_transfer_policy policy)
+{
+    switch (policy) {
+    case DNSP_ZONE_TRANSFER_ANY: return "any";
+    case DNSP_ZONE_TRANSFER_NS_ONLY: return "ns_only";
+    case DNSP_ZONE_TRANSFER_LIST_ONLY: return "list_only";
+    case DNSP_ZONE_TRANSFER_DISABLED: return "disabled";
+    default: return "unknown";
+    }
+}
+
+static const char *notify_policy_name(dnsp_zone_notify_policy policy)
+{
+    switch (policy) {
+    case DNSP_ZONE_NOTIFY_DISABLED: return "disabled";
+    case DNSP_ZONE_NOTIFY_ALL_SECONDARIES: return "all_secondaries";
+    case DNSP_ZONE_NOTIFY_LIST_ONLY: return "list_only";
+    default: return "unknown";
+    }
+}
+
+static void print_address_list(const char *label, const dnsp_address_list *list)
+{
+    printf("%s=[", label);
+    for (size_t i = 0; i < list->count; ++i) {
+        if (i != 0) {
+            fputs(", ", stdout);
+        }
+        print_bytes(list->addresses[i], strlen(list->addresses[i]));
+    }
+    puts("]");
+}
+
+static void print_partition_flags(uint32_t flags)
+{
+    const struct { uint32_t bit; const char *name; } known[] = {
+        {DNSP_DP_AUTOCREATED, "autocreated"}, {DNSP_DP_LEGACY, "legacy"},
+        {DNSP_DP_DOMAIN_DEFAULT, "domain_default"}, {DNSP_DP_FOREST_DEFAULT, "forest_default"},
+        {DNSP_DP_ENLISTED, "enlisted"}, {DNSP_DP_DELETED, "deleted"},
+    };
+    bool first = true;
+
+    printf("directory_partition_flags=0x%08" PRIx32 " [", flags);
+    for (size_t i = 0; i < sizeof(known) / sizeof(known[0]); ++i) {
+        if ((flags & known[i].bit) != 0) {
+            printf("%s%s", first ? "" : ", ", known[i].name);
+            first = false;
+        }
+    }
+    puts("]");
+}
+
+static void print_zone_properties(const dnsp_zone_properties *properties)
+{
+    printf("auto_created=%u\n", (unsigned)properties->storage.is_auto_created);
+    print_optional("data_file", properties->storage.data_file);
+    print_address_list("masters", &properties->transfer.masters);
+    printf("transfer_policy=%s\nnotify_policy=%s\n",
+           transfer_policy_name(properties->transfer.policy),
+           notify_policy_name(properties->transfer.notify_policy));
+    print_address_list("secondaries", &properties->transfer.secondaries);
+    print_address_list("notify_servers", &properties->transfer.notify_servers);
+    printf("uses_wins=%u\nuses_nbstat=%u\naging=%u\n",
+           (unsigned)properties->storage.uses_wins, (unsigned)properties->storage.uses_nbstat,
+           (unsigned)properties->aging.enabled);
+    printf("no_refresh_interval_hours=%" PRIu32 "\nrefresh_interval_hours=%" PRIu32
+           "\navailable_for_scavenge_time_hours=%" PRIu32 "\n",
+           properties->aging.no_refresh_interval_hours, properties->aging.refresh_interval_hours,
+           properties->aging.available_for_scavenge_time_hours);
+    print_address_list("scavenge_servers", &properties->aging.scavenge_servers);
+    printf("rpc_structure_version=0x%" PRIx32 "\nforwarder_timeout_seconds=%" PRIu32
+           "\nforwarder_slave=%u\n", properties->rpc_structure_version,
+           properties->forwarding.timeout_seconds, (unsigned)properties->forwarding.is_slave);
+    print_address_list("local_masters", &properties->transfer.local_masters);
+    print_partition_flags(properties->directory_partition_flags);
+    printf("last_successful_soa_check=%" PRIu32 "\nlast_successful_transfer=%" PRIu32
+           "\nqueued_for_background_load=%u\nbackground_loading=%u\n"
+           "last_transfer_attempt=%" PRIu32 "\nlast_transfer_result=%" PRIu32 "\n",
+           properties->status.last_successful_soa_check, properties->status.last_successful_transfer,
+           (unsigned)properties->status.is_queued_for_background_load,
+           (unsigned)properties->status.is_background_loading,
+           properties->status.last_transfer_attempt, properties->status.last_transfer_result);
+}
+
 static void print_record(const dnsp_record_view *view)
 {
     printf("%s\t%" PRIu32 "\t", record_type_name(view->type), view->ttl_seconds);
@@ -557,6 +641,12 @@ static bool zone_info(dnsp_client *client, const char *name, dnsp_error *error)
 
     dnsp_zone_info info = dnsp_zone_get_info(zone, error);
     if (error->code == DNSP_OK) {
+        const dnsp_zone_properties *properties = dnsp_zone_get_properties(zone, error);
+        if (properties == NULL) {
+            dnsp_zone_free(zone);
+            return false;
+        }
+
         printf("name=%s\ntype=%s\nscope=%s\nupdates=%s\n", info.name,
                zone_type_name(info.type), scope_name(info.scope), update_mode_name(info.update_mode));
         print_optional("directory_partition", info.directory_partition);
@@ -564,6 +654,7 @@ static bool zone_info(dnsp_client *client, const char *name, dnsp_error *error)
         printf("reverse=%u\nds_integrated=%u\nread_only=%u\npaused=%u\nshutdown=%u\n",
                (unsigned)info.is_reverse, (unsigned)info.is_ds_integrated,
                (unsigned)info.is_read_only, (unsigned)info.is_paused, (unsigned)info.is_shutdown);
+        print_zone_properties(properties);
     }
 
     dnsp_zone_free(zone);

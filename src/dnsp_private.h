@@ -64,11 +64,12 @@ struct dnsp_record {
  * Arrays, strings and nested records are released with the enclosing result.
  */
 
-/* Operations: query zone properties, get a dnsp_zone_info view, free. */
+/* Operations: query properties, get basic info/additional properties, free. */
 struct dnsp_zone {
     TALLOC_CTX *mem_ctx;
 
     dnsp_zone_info info;
+    dnsp_zone_properties properties;
 };
 
 /* Operations: enumerate zones, count/index/get views, free. */

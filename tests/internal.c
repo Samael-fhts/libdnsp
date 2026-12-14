@@ -28,6 +28,30 @@ enum mock_reply_kind {
     REPLY_EMPTY,
 };
 
+enum mock_address_kind {
+    ADDRESS_MIXED,
+    ADDRESS_COUNT_MISMATCH,
+    ADDRESS_MISSING_ARRAY,
+    ADDRESS_UNKNOWN_FAMILY,
+    ADDRESS_FAMILY_MISMATCH,
+    ADDRESS_BAD_FAMILY_ENCODING,
+    ADDRESS_EMPTY,
+    ADDRESS_IPV4_ONLY,
+    ADDRESS_IPV6_ONLY,
+};
+
+enum zone_address_slot {
+    ZONE_MASTERS,
+    ZONE_SECONDARIES,
+    ZONE_NOTIFY,
+    ZONE_SCAVENGE,
+    ZONE_LOCAL_MASTERS,
+    ZONE_ADDRESS_LIST_COUNT,
+};
+
+/* DNS_ADDR uses Windows sockaddr families, not the host's AF_INET6. */
+enum { WINDOWS_AF_INET = 2, WINDOWS_AF_INET6 = 23 };
+
 /* Only the transport boundary is replaced. Production name, conversion,
  * result, zone, node, record and compound-operation code runs unchanged.
  * Each CTest invocation starts with a fresh process and this zeroed state.
@@ -45,6 +69,13 @@ static struct {
     bool node_counts;
     uint16_t record_count;
     uint32_t child_count;
+    bool zone_properties;
+    bool override_zone_policies;
+    enum DNS_ZONE_SECONDARY_SECURITY transfer_policy;
+    enum DNS_ZONE_NOTIFY_LEVEL notify_policy;
+    unsigned query_calls;
+    enum zone_address_slot address_list;
+    enum mock_address_kind address_kind;
 } mock;
 
 /* Fail one allocation boundary at a time in the directly compiled code.
@@ -185,6 +216,108 @@ bool dnsp_rpc_enum(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
     return true;
 }
 
+static struct DNS_ADDR_ARRAY *mock_address_list(TALLOC_CTX *ctx, unsigned suffix)
+{
+    struct DNS_ADDR_ARRAY *list = talloc_zero(ctx, struct DNS_ADDR_ARRAY);
+    CHECK(list != NULL);
+    list->MaxCount = list->AddrCount = 2;
+    list->AddrArray = talloc_zero_array(list, struct DNS_ADDR, 2);
+    CHECK(list->AddrArray != NULL);
+
+    unsigned char *v4 = (unsigned char *)list->AddrArray[0].MaxSa;
+    /* Family is at byte 0; IPv4 address starts at 4, IPv6 at 8. */
+    v4[0] = WINDOWS_AF_INET;
+    v4[4] = 192;
+    v4[6] = 2;
+    v4[7] = suffix;
+    unsigned char *v6 = (unsigned char *)list->AddrArray[1].MaxSa;
+    v6[0] = WINDOWS_AF_INET6;
+    v6[8] = 0x20;
+    v6[9] = 0x01;
+    v6[10] = 0x0d;
+    v6[11] = 0xb8;
+    v6[23] = suffix;
+    return list;
+}
+
+static void mock_zone_properties(struct DNS_RPC_ZONE_INFO_LONGHORN *raw)
+{
+    raw->pszDataFile = talloc_strdup(raw, "example.org.dns");
+    raw->pwszZoneDn = talloc_strdup(raw, "DC=example.org,CN=MicrosoftDNS");
+    CHECK(raw->pszDataFile && raw->pwszZoneDn);
+    raw->dwRpcStructureVersion = 2;
+    raw->dwDpFlags = DNS_DP_AUTOCREATED | DNS_DP_DOMAIN_DEFAULT | DNS_DP_ENLISTED | 0x80000000u;
+    raw->fAllowUpdate = DNS_ZONE_UPDATE_SECURE;
+    /* Deliberately noncanonical true values exercise normalization to 0/1. */
+    raw->fAutoCreated = 9;
+    raw->fUseWins = 3;
+    raw->fUseNbstat = 4;
+    raw->fAging = 5;
+    raw->dwNoRefreshInterval = 168;
+    raw->dwRefreshInterval = 72;
+    raw->dwAvailForScavengeTime = 31;
+    raw->fSecureSecondaries = DNS_ZONE_SECSECURE_NO_XFER;
+    raw->fNotifyLevel = DNS_ZONE_NOTIFY_LIST_ONLY;
+    raw->dwForwarderTimeout = 12;
+    raw->fForwarderSlave = 6;
+    raw->dwLastSuccessfulSoaCheck = 123;
+    raw->dwLastSuccessfulXfr = 456;
+    raw->dwLastXfrAttempt = 789;
+    raw->dwLastXfrResult = 9002;
+    raw->fQueuedForBackgroundLoad = 7;
+    raw->fBackgroundLoadInProgress = 8;
+    if (mock.override_zone_policies) {
+        raw->fSecureSecondaries = mock.transfer_policy;
+        raw->fNotifyLevel = mock.notify_policy;
+    }
+
+    struct DNS_ADDR_ARRAY **lists[] = {
+        [ZONE_MASTERS] = &raw->aipMasters,
+        [ZONE_SECONDARIES] = &raw->aipSecondaries,
+        [ZONE_NOTIFY] = &raw->aipNotify,
+        [ZONE_SCAVENGE] = &raw->aipScavengeServers,
+        [ZONE_LOCAL_MASTERS] = &raw->aipLocalMasters,
+    };
+    for (size_t i = 0; i < ARRAY_SIZE(lists); ++i) {
+        /* A distinct sample-address suffix identifies each list in assertions. */
+        *lists[i] = mock_address_list(raw, i + 1);
+        if (i == mock.address_list) {
+            struct DNS_ADDR_ARRAY *list = *lists[i];
+            switch (mock.address_kind) {
+            case ADDRESS_COUNT_MISMATCH:
+                list->MaxCount = 1;
+                break;
+            case ADDRESS_MISSING_ARRAY:
+                TALLOC_FREE(list->AddrArray);
+                break;
+            case ADDRESS_UNKNOWN_FAMILY:
+                list->AddrArray[0].MaxSa[0] = 10; /* Linux AF_INET6, invalid in a Windows sockaddr. */
+                break;
+            case ADDRESS_FAMILY_MISMATCH:
+                list->Family = WINDOWS_AF_INET;
+                break;
+            case ADDRESS_BAD_FAMILY_ENCODING:
+                list->AddrArray[0].MaxSa[1] = 1;
+                break;
+            case ADDRESS_EMPTY:
+                list->AddrCount = 0; /* Other fields must be ignored. */
+                break;
+            case ADDRESS_IPV4_ONLY:
+                list->MaxCount = list->AddrCount = 1;
+                list->Family = WINDOWS_AF_INET;
+                break;
+            case ADDRESS_IPV6_ONLY:
+                list->MaxCount = list->AddrCount = 1;
+                list->Family = WINDOWS_AF_INET6;
+                list->AddrArray[0] = list->AddrArray[1];
+                break;
+            case ADDRESS_MIXED:
+                break;
+            }
+        }
+    }
+}
+
 bool dnsp_rpc_query(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
                     const char *operation, enum DNS_RPC_TYPEID *type,
                     union DNSSRV_RPC_UNION *data, dnsp_error *error)
@@ -192,10 +325,15 @@ bool dnsp_rpc_query(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
     (void)client;
     CHECK(strcmp(operation, "ZoneInfo") == 0);
     CHECK(dnsp_error_begin(error));
+    ++mock.query_calls;
+    /* Fault injection targets production allocation/copying, not fixture setup. */
+    long saved_fail_after = fail_after;
+    fail_after = -1;
     *type = DNSSRV_TYPEID_ZONE_INFO;
     data->ZoneInfo = talloc_zero(ctx, struct DNS_RPC_ZONE_INFO_LONGHORN);
     CHECK(data->ZoneInfo != NULL);
     if (mock.reply == REPLY_MISSING_ZONE_NAME) {
+        fail_after = saved_fail_after;
         return true;
     }
     data->ZoneInfo->pszZoneName = talloc_strdup(data->ZoneInfo, zone);
@@ -204,6 +342,10 @@ bool dnsp_rpc_query(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
     data->ZoneInfo->dwZoneType = DNS_ZONE_TYPE_PRIMARY;
     data->ZoneInfo->fUseDatabase = 1;
     data->ZoneInfo->fReverse = strstr(zone, "arpa") != NULL;
+    if (mock.zone_properties) {
+        mock_zone_properties(data->ZoneInfo);
+    }
+    fail_after = saved_fail_after;
     return true;
 }
 
@@ -621,6 +763,239 @@ static void empty_results(void)
     talloc_free(client);
 }
 
+static void check_zone_addresses(const dnsp_zone_properties *properties)
+{
+    const dnsp_address_list *lists[] = {&properties->transfer.masters,
+        &properties->transfer.secondaries, &properties->transfer.notify_servers,
+        &properties->aging.scavenge_servers, &properties->transfer.local_masters};
+
+    for (size_t i = 0; i < ARRAY_SIZE(lists); ++i) {
+        char v4[32], v6[32];
+        snprintf(v4, sizeof(v4), "192.0.2.%zu", i + 1);
+        snprintf(v6, sizeof(v6), "2001:db8::%zu", i + 1);
+        CHECK(lists[i]->count == 2 && lists[i]->addresses != NULL);
+        CHECK(strcmp(lists[i]->addresses[0], v4) == 0);
+        CHECK(strcmp(lists[i]->addresses[1], v6) == 0);
+    }
+}
+
+static void zone_properties(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_error error;
+    mock.zone_properties = true;
+    dnsp_zone *zone = dnsp_zone_query(client, "Example.ORG.", &error);
+    CHECK(zone && error.code == DNSP_OK && mock.query_calls == 1);
+    const dnsp_zone_properties *p = dnsp_zone_get_properties(zone, &error);
+    CHECK(p && error.code == DNSP_OK && p == &zone->properties);
+    CHECK(error.source == DNSP_ERROR_SOURCE_NONE && error.native_code == 0 && !error.message[0]);
+    CHECK(p->rpc_structure_version == 2);
+    CHECK(p->directory_partition_flags == (DNSP_DP_AUTOCREATED | DNSP_DP_DOMAIN_DEFAULT |
+        DNSP_DP_ENLISTED | 0x80000000u));
+    CHECK(p->aging.enabled == 1);
+    CHECK(p->aging.no_refresh_interval_hours == 168 && p->aging.refresh_interval_hours == 72);
+    CHECK(p->aging.available_for_scavenge_time_hours == 31);
+    CHECK(p->transfer.policy == DNSP_ZONE_TRANSFER_DISABLED);
+    CHECK(p->transfer.notify_policy == DNSP_ZONE_NOTIFY_LIST_ONLY);
+    CHECK(p->forwarding.timeout_seconds == 12 && p->forwarding.is_slave == 1);
+    CHECK(p->storage.is_auto_created == 1 && p->storage.uses_wins == 1 && p->storage.uses_nbstat == 1);
+    CHECK(strcmp(p->storage.data_file, "example.org.dns") == 0);
+    CHECK(p->status.last_successful_soa_check == 123 && p->status.last_successful_transfer == 456);
+    CHECK(p->status.last_transfer_attempt == 789 && p->status.last_transfer_result == 9002);
+    CHECK(p->status.is_queued_for_background_load == 1 && p->status.is_background_loading == 1);
+    check_zone_addresses(p);
+
+    dnsp_zone *other = dnsp_zone_query(client, "other.org", &error);
+    CHECK(other && error.code == DNSP_OK);
+    CHECK(dnsp_zone_get_properties(other, &error) != p);
+    dnsp_zone_free(other);
+    talloc_free(client);
+    check_zone_addresses(p);
+    CHECK(strcmp(p->storage.data_file, "example.org.dns") == 0);
+    dnsp_zone_info info = dnsp_zone_get_info(zone, &error);
+    CHECK(error.code == DNSP_OK && strcmp(info.name, "example.org") == 0);
+    CHECK(strcmp(info.directory_dn, "DC=example.org,CN=MicrosoftDNS") == 0);
+    CHECK(info.update_mode == DNSP_ZONE_UPDATES_SECURE && mock.query_calls == 2);
+    CHECK(dnsp_zone_get_properties(NULL, &error) == NULL);
+    CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT);
+    CHECK(dnsp_zone_get_properties(zone, NULL) == NULL);
+    CHECK(dnsp_zone_get_properties(zone, &error) == p && error.code == DNSP_OK);
+    dnsp_zone_free(zone);
+}
+
+static void zone_empty_properties(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_error error;
+    dnsp_zone *zone = dnsp_zone_query(client, "example.org", &error);
+    CHECK(zone && error.code == DNSP_OK);
+    const dnsp_zone_properties *p = dnsp_zone_get_properties(zone, &error);
+    CHECK(p && error.code == DNSP_OK);
+    CHECK(p->storage.data_file == NULL && p->rpc_structure_version == 0);
+    CHECK(p->transfer.masters.count == 0 && p->transfer.masters.addresses == NULL);
+    CHECK(p->transfer.secondaries.count == 0 && p->transfer.secondaries.addresses == NULL);
+    CHECK(p->transfer.notify_servers.count == 0 && p->transfer.notify_servers.addresses == NULL);
+    CHECK(p->transfer.local_masters.count == 0 && p->transfer.local_masters.addresses == NULL);
+    CHECK(p->aging.scavenge_servers.count == 0 && p->aging.scavenge_servers.addresses == NULL);
+    CHECK(p->transfer.policy == DNSP_ZONE_TRANSFER_ANY);
+    CHECK(p->transfer.notify_policy == DNSP_ZONE_NOTIFY_DISABLED);
+    CHECK(p->aging.enabled == 0 && p->status.is_background_loading == 0);
+    dnsp_zone_free(zone);
+
+    mock.zone_properties = true;
+    mock.address_kind = ADDRESS_EMPTY;
+    for (unsigned i = 0; i < ZONE_ADDRESS_LIST_COUNT; ++i) {
+        mock.address_list = (enum zone_address_slot)i;
+        zone = dnsp_zone_query(client, "example.org", &error);
+        CHECK(zone && error.code == DNSP_OK);
+        p = dnsp_zone_get_properties(zone, &error);
+        CHECK(p && error.code == DNSP_OK);
+        const dnsp_address_list *lists[] = {&p->transfer.masters, &p->transfer.secondaries,
+            &p->transfer.notify_servers, &p->aging.scavenge_servers, &p->transfer.local_masters};
+        CHECK(lists[i]->count == 0 && lists[i]->addresses == NULL);
+        dnsp_zone_free(zone);
+    }
+
+    talloc_free(client);
+}
+
+static void zone_address_families(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_error error;
+    mock.zone_properties = true;
+
+    const struct { enum mock_address_kind kind; const char *expected; } cases[] = {
+        {ADDRESS_IPV4_ONLY, "192.0.2.1"},
+        {ADDRESS_IPV6_ONLY, "2001:db8::1"},
+    };
+    for (size_t i = 0; i < ARRAY_SIZE(cases); ++i) {
+        mock.address_kind = cases[i].kind;
+        dnsp_zone *zone = dnsp_zone_query(client, "example.org", &error);
+        CHECK(zone && error.code == DNSP_OK);
+        const dnsp_zone_properties *p = dnsp_zone_get_properties(zone, &error);
+        CHECK(p && error.code == DNSP_OK);
+        CHECK(p->transfer.masters.count == 1);
+        CHECK(strcmp(p->transfer.masters.addresses[0], cases[i].expected) == 0);
+        dnsp_zone_free(zone);
+    }
+
+    talloc_free(client);
+}
+
+static void zone_property_policies(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_error error;
+    mock.zone_properties = true;
+    const struct {
+        enum DNS_ZONE_SECONDARY_SECURITY input;
+        dnsp_zone_transfer_policy expected;
+    } transfers[] = {
+        {DNS_ZONE_SECSECURE_NO_SECURITY, DNSP_ZONE_TRANSFER_ANY},
+        {DNS_ZONE_SECSECURE_NS_ONLY, DNSP_ZONE_TRANSFER_NS_ONLY},
+        {DNS_ZONE_SECSECURE_LIST_ONLY, DNSP_ZONE_TRANSFER_LIST_ONLY},
+        {DNS_ZONE_SECSECURE_NO_XFER, DNSP_ZONE_TRANSFER_DISABLED},
+    };
+    const struct {
+        enum DNS_ZONE_NOTIFY_LEVEL input;
+        dnsp_zone_notify_policy expected;
+    } notifications[] = {
+        {DNS_ZONE_NOTIFY_OFF, DNSP_ZONE_NOTIFY_DISABLED},
+        {DNS_ZONE_NOTIFY_ALL_SECONDARIES, DNSP_ZONE_NOTIFY_ALL_SECONDARIES},
+        {DNS_ZONE_NOTIFY_LIST_ONLY, DNSP_ZONE_NOTIFY_LIST_ONLY},
+    };
+
+    mock.override_zone_policies = true;
+    mock.notify_policy = DNS_ZONE_NOTIFY_LIST_ONLY;
+    for (size_t i = 0; i < ARRAY_SIZE(transfers); ++i) {
+        mock.transfer_policy = transfers[i].input;
+        dnsp_zone *zone = dnsp_zone_query(client, "example.org", &error);
+        CHECK(zone && error.code == DNSP_OK);
+        const dnsp_zone_properties *p = dnsp_zone_get_properties(zone, &error);
+        CHECK(p && error.code == DNSP_OK);
+        CHECK(p->transfer.policy == transfers[i].expected);
+        CHECK(p->transfer.notify_policy == DNSP_ZONE_NOTIFY_LIST_ONLY);
+        dnsp_zone_free(zone);
+    }
+
+    mock.transfer_policy = DNS_ZONE_SECSECURE_NO_XFER;
+    for (size_t i = 0; i < ARRAY_SIZE(notifications); ++i) {
+        mock.notify_policy = notifications[i].input;
+        dnsp_zone *zone = dnsp_zone_query(client, "example.org", &error);
+        CHECK(zone && error.code == DNSP_OK);
+        const dnsp_zone_properties *p = dnsp_zone_get_properties(zone, &error);
+        CHECK(p && error.code == DNSP_OK);
+        CHECK(p->transfer.policy == DNSP_ZONE_TRANSFER_DISABLED);
+        CHECK(p->transfer.notify_policy == notifications[i].expected);
+        dnsp_zone_free(zone);
+    }
+
+    /* Out-of-range protocol inputs, not indexes into the known-policy tables. */
+    mock.transfer_policy = (enum DNS_ZONE_SECONDARY_SECURITY)999;
+    mock.notify_policy = (enum DNS_ZONE_NOTIFY_LEVEL)999;
+    dnsp_zone *zone = dnsp_zone_query(client, "example.org", &error);
+    CHECK(zone && error.code == DNSP_OK);
+    const dnsp_zone_properties *p = dnsp_zone_get_properties(zone, &error);
+    CHECK(p && error.code == DNSP_OK);
+    CHECK(p->transfer.policy == DNSP_ZONE_TRANSFER_UNKNOWN);
+    CHECK(p->transfer.notify_policy == DNSP_ZONE_NOTIFY_UNKNOWN);
+
+    dnsp_zone_free(zone);
+    talloc_free(client);
+}
+
+static void zone_malformed_properties(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_error error;
+    mock.zone_properties = true;
+    const size_t blocks = talloc_total_blocks(NULL);
+
+    const enum mock_address_kind malformed[] = {ADDRESS_COUNT_MISMATCH, ADDRESS_MISSING_ARRAY,
+        ADDRESS_UNKNOWN_FAMILY, ADDRESS_FAMILY_MISMATCH, ADDRESS_BAD_FAMILY_ENCODING};
+    for (unsigned i = 0; i < ZONE_ADDRESS_LIST_COUNT; ++i) {
+        mock.address_list = (enum zone_address_slot)i;
+        for (size_t j = 0; j < ARRAY_SIZE(malformed); ++j) {
+            mock.address_kind = malformed[j];
+            CHECK(dnsp_zone_query(client, "example.org", &error) == NULL);
+            CHECK(error.code == DNSP_ERROR_INVALID_RESPONSE);
+            CHECK(talloc_total_blocks(NULL) == blocks);
+        }
+    }
+
+    talloc_free(client);
+}
+
+static void zone_allocation_failures(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_error error;
+    mock.zone_properties = true;
+    const size_t blocks = talloc_total_blocks(NULL);
+    bool succeeded = false;
+    unsigned failed = 0;
+
+    for (long allocation = 0; allocation < 128; ++allocation) {
+        fail_after = allocation;
+        dnsp_zone *zone = dnsp_zone_query(client, "example.org", &error);
+        fail_after = -1;
+        if (zone) {
+            CHECK(error.code == DNSP_OK);
+            check_zone_addresses(dnsp_zone_get_properties(zone, &error));
+            dnsp_zone_free(zone);
+            succeeded = true;
+            break;
+        }
+        CHECK(error.code == DNSP_ERROR_NO_MEMORY);
+        CHECK(talloc_total_blocks(NULL) == blocks);
+        ++failed;
+    }
+    CHECK(succeeded && failed >= 20);
+
+    talloc_free(client);
+}
+
 static void node_counts(void)
 {
     dnsp_client *client = client_new();
@@ -800,6 +1175,12 @@ int main(int argc, char **argv)
         {"empty_results", empty_results},
         {"node_counts", node_counts},
         {"node_count_failure", node_count_failure},
+        {"zone_properties", zone_properties},
+        {"zone_empty_properties", zone_empty_properties},
+        {"zone_address_families", zone_address_families},
+        {"zone_property_policies", zone_property_policies},
+        {"zone_malformed_properties", zone_malformed_properties},
+        {"zone_allocation_failures", zone_allocation_failures},
         {"unsupported_writes", unsupported_writes},
         {"compound_stop", compound_stop},
         {"compound_partial", compound_partial},

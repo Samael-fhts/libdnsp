@@ -265,8 +265,9 @@ void dnsp_zone_list_free(dnsp_zone_list *zones);
  * @return An owned zone-property snapshot on success, NULL on failure.
  *     Release with dnsp_zone_free(). The result survives client close.
  *
- * This performs read-only network I/O. Use dnsp_zone_get_info() to access the
- * snapshot; repeat the query when fresh server state is needed.
+ * This performs one read-only ZoneInfo RPC. Use dnsp_zone_get_info() and
+ * dnsp_zone_get_properties() to access the same snapshot; repeat the query
+ * when fresh server state is needed.
  */
 dnsp_zone *dnsp_zone_query(dnsp_client *client,
                            const char *zone_name,
@@ -287,6 +288,24 @@ dnsp_zone *dnsp_zone_query(dnsp_client *client,
  * extend the lifetime of the borrowed strings.
  */
 dnsp_zone_info dnsp_zone_get_info(const dnsp_zone *zone, dnsp_error *error);
+
+/**
+ * @brief Borrow additional properties from a zone-query snapshot.
+ *
+ * @param[in] zone Required live snapshot returned by dnsp_zone_query().
+ * @param[out] error Required writable status/diagnostic output. DNSP_OK on
+ *     success; DNSP_ERROR_INVALID_ARGUMENT when zone is NULL.
+ * @return A borrowed read-only properties pointer, or NULL on failure.
+ *     The structure, its strings and address arrays belong to zone and remain
+ *     valid until dnsp_zone_free(zone), even after the client is closed.
+ *
+ * No allocation, RPC or refresh is performed. Do not modify or free the result.
+ * Empty address lists have count zero and addresses NULL; data_file can be NULL.
+ * These properties are absent from zone-list summaries; query a zone first.
+ * Reporting transfer/aging/forwarder settings does not enable their modification.
+ */
+const dnsp_zone_properties *dnsp_zone_get_properties(const dnsp_zone *zone,
+                                                      dnsp_error *error);
 
 /**
  * @brief Release one zone-property snapshot.

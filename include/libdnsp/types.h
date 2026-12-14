@@ -41,8 +41,9 @@ typedef struct dnsp_record dnsp_record;
 /**
  * @brief Opaque, independently owned snapshot of one zone's properties.
  *
- * Obtain with dnsp_zone_query(), inspect with dnsp_zone_get_info() and release
- * with dnsp_zone_free(). Closing the client does not invalidate this snapshot.
+ * Obtain with dnsp_zone_query(), inspect with dnsp_zone_get_info() and
+ * dnsp_zone_get_properties(), then release with dnsp_zone_free().
+ * Closing the client does not invalidate this snapshot.
  * Releasing it does not delete the server zone.
  */
 typedef struct dnsp_zone dnsp_zone;
@@ -194,6 +195,118 @@ typedef struct dnsp_zone_info {
     uint8_t is_paused;        /**< 1 when reported as paused, 0 otherwise. */
     uint8_t is_shutdown;      /**< 1 when reported as shut down, 0 otherwise. */
 } dnsp_zone_info;
+
+/** Borrowed, ordered list of numeric IPv4/IPv6 address strings.
+ * Both the array and strings belong to the enclosing zone snapshot.
+ * A NULL RPC list and an empty RPC list both become count == 0, addresses == NULL.
+ * These are IP addresses, not socket endpoints; ports and scope IDs are not exposed.
+ */
+typedef struct dnsp_address_list {
+    size_t count;                  /**< Number of addresses, possibly zero. */
+    const char *const *addresses;   /**< Read-only array of count NUL-terminated addresses, or NULL. */
+} dnsp_address_list;
+
+/** Reported zone-transfer policy; does not enable zone transfers through this API. */
+typedef uint32_t dnsp_zone_transfer_policy;
+
+/** Normalized transfer policies, independent of Samba enumeration values. */
+enum {
+    DNSP_ZONE_TRANSFER_UNKNOWN = 0,   /**< Unrecognized server policy. */
+    DNSP_ZONE_TRANSFER_ANY = 1,       /**< Transfer requests from any server are allowed. */
+    DNSP_ZONE_TRANSFER_NS_ONLY = 2,   /**< Only servers listed in the zone's NS records. */
+    DNSP_ZONE_TRANSFER_LIST_ONLY = 3, /**< Only servers in the secondaries address list. */
+    DNSP_ZONE_TRANSFER_DISABLED = 4   /**< No zone transfers are allowed. */
+};
+
+/** Reported policy for notifying secondary servers of zone changes. */
+typedef uint32_t dnsp_zone_notify_policy;
+
+/** Normalized notification policies, independent of Samba enumeration values. */
+enum {
+    DNSP_ZONE_NOTIFY_UNKNOWN = 0,         /**< Unrecognized server policy. */
+    DNSP_ZONE_NOTIFY_DISABLED = 1,        /**< Notifications disabled. */
+    DNSP_ZONE_NOTIFY_ALL_SECONDARIES = 2, /**< Notify all secondary servers. */
+    DNSP_ZONE_NOTIFY_LIST_ONLY = 3        /**< Notify only the notify_servers list. */
+};
+
+/** Known bits of dnsp_zone_properties.directory_partition_flags.
+ * Values follow MS-DNSP DNS_RPC_DP_FLAGS; unknown server bits are retained.
+ */
+enum {
+    DNSP_DP_AUTOCREATED = 0x00000001,    /**< Automatically created partition. */
+    DNSP_DP_LEGACY = 0x00000002,         /**< Legacy DNS storage. */
+    DNSP_DP_DOMAIN_DEFAULT = 0x00000004, /**< Default domain DNS partition. */
+    DNSP_DP_FOREST_DEFAULT = 0x00000008, /**< Default forest DNS partition. */
+    DNSP_DP_ENLISTED = 0x00000010,       /**< Server enlisted in the partition. */
+    DNSP_DP_DELETED = 0x00000020         /**< Partition marked for deletion. */
+};
+
+/** Read-only aging/scavenging parameters; no aging configuration API is implied. */
+typedef struct dnsp_zone_aging {
+    uint8_t enabled;                        /**< 0/1 server-reported aging state. */
+    uint32_t no_refresh_interval_hours;     /**< Interval before a record timestamp may be refreshed. */
+    uint32_t refresh_interval_hours;        /**< Refresh interval before records become eligible for scavenging. */
+    uint32_t available_for_scavenge_time_hours; /**< Raw dwAvailForScavengeTime, in hours; no epoch conversion. */
+
+    dnsp_address_list scavenge_servers;     /**< Servers allowed to scavenge; empty means unrestricted. */
+} dnsp_zone_aging;
+
+/** Read-only zone-transfer sources, destinations and notification policy. */
+typedef struct dnsp_zone_transfer {
+    dnsp_zone_transfer_policy policy;       /**< Normalized secondary-security policy. */
+    dnsp_zone_notify_policy notify_policy;  /**< Normalized change-notification policy. */
+
+    dnsp_address_list masters;              /**< Reported upstream/master addresses. */
+    dnsp_address_list secondaries;          /**< Addresses permitted by LIST_ONLY transfer policy. */
+    dnsp_address_list notify_servers;       /**< Addresses selected by LIST_ONLY notification policy. */
+    dnsp_address_list local_masters;        /**< Local override of the directory's master list. */
+} dnsp_zone_transfer;
+
+/** Read-only forwarder-zone parameters; meaningful for forwarder zones only. */
+typedef struct dnsp_zone_forwarding {
+    uint32_t timeout_seconds; /**< Wait for a forwarded query before fallback. */
+    uint8_t is_slave;         /**< 0/1: do not fall back to recursion after forwarders fail. */
+} dnsp_zone_forwarding;
+
+/** Zone storage and legacy-lookup flags as reported by the server. */
+typedef struct dnsp_zone_storage {
+    const char *data_file; /**< Borrowed zone-file name, or NULL when not file-backed. */
+
+    uint8_t is_auto_created; /**< 0/1: zone automatically created by the DNS server. */
+    uint8_t uses_wins;       /**< 0/1: WINS lookup enabled. */
+    uint8_t uses_nbstat;     /**< 0/1: WINS-R/NetBIOS reverse lookup enabled. */
+} dnsp_zone_storage;
+
+/** Additional read-only server state.
+ * Transfer times are unconverted MS-DNSP DWORD values, not time_t. They can be
+ * zero/not applicable, for example on a primary zone. Do not treat them as
+ * resource-record aging timestamps or infer that a transfer API is supported.
+ */
+typedef struct dnsp_zone_status {
+    uint32_t last_successful_soa_check; /**< Raw dwLastSuccessfulSoaCheck. */
+    uint32_t last_successful_transfer;  /**< Raw dwLastSuccessfulXfr. */
+    uint32_t last_transfer_attempt;     /**< Raw dwLastXfrAttempt. */
+    uint32_t last_transfer_result;      /**< Raw server/Win32 status dwLastXfrResult; zero means success. */
+
+    uint8_t is_queued_for_background_load; /**< 0/1: queued for background loading. */
+    uint8_t is_background_loading;         /**< 0/1: background loading in progress. */
+} dnsp_zone_status;
+
+/** Additional properties from the same ZoneInfo response as dnsp_zone_info.
+ * Obtain with dnsp_zone_get_properties(). This is a borrowed snapshot, not an
+ * input for configuring the zone. All pointers expire with dnsp_zone_free().
+ * Fields not applicable to the reported zone type retain the server's values.
+ */
+typedef struct dnsp_zone_properties {
+    uint32_t rpc_structure_version;     /**< Server's ZoneInfo structure version, not its Samba version. */
+    uint32_t directory_partition_flags; /**< Raw DNS_RPC_DP_FLAGS, including unknown bits. */
+
+    dnsp_zone_aging aging;             /**< Aging/scavenging properties. */
+    dnsp_zone_transfer transfer;       /**< Transfers and notifications. */
+    dnsp_zone_forwarding forwarding;   /**< Forwarder parameters. */
+    dnsp_zone_storage storage;         /**< Storage and legacy-lookup properties. */
+    dnsp_zone_status status;           /**< Loading/transfer state. */
+} dnsp_zone_properties;
 
 /** Create a primary AD-integrated zone.
  * Defaults: domain scope, secure updates, aging disabled.

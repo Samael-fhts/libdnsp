@@ -65,6 +65,9 @@ static void null_contract()
     CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT && output.type == 0);
     auto info = dnsp_zone_list_get(nullptr, 0, &error);
     CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT && info.name == nullptr);
+    CHECK(dnsp_zone_get_properties(nullptr, &error) == nullptr);
+    CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT);
+    CHECK(dnsp_zone_get_properties(nullptr, nullptr) == nullptr);
 
     auto renamed = dnsp_record_rename(nullptr, nullptr, &error);
     CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT);

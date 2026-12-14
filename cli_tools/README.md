@@ -79,7 +79,7 @@ DC=dc.example.org
 | Command | Result |
 |---|---|
 | `zones` | Forward/reverse zone summaries: name, type, direction, AD integration |
-| `zone-info ZONE` | Current exposed zone properties, directory partition/DN and state flags |
+| `zone-info ZONE` | Basic and additional zone properties, covering the attributes printed by `samba-tool dns zoneinfo` |
 | `nodes ZONE PARENT` | Immediate children with 0/1 `HAS_RECORDS` / `HAS_CHILDREN`, derived from the library's node counts |
 | `records ZONE OWNER [TYPE]` | Records at one owner; type defaults to `ALL` |
 
@@ -105,6 +105,55 @@ Records are printed as `TYPE`, `TTL` and type-specific data. TXT parts preserve
 their order and boundaries: quotes/backslashes are escaped and non-printable or
 non-ASCII bytes appear as `\xNN`. These escapes are display-only; input is the
 actual bytes of each shell argument, not an escape language parsed by the CLI.
+
+### Extended zone information
+
+`zone-info` keeps the original eleven `key=value` lines and appends the remaining
+25 zone attributes. The library obtains them in the **same ZoneInfo RPC**;
+the CLI uses only the public `dnsp_zone_get_info()` and
+`dnsp_zone_get_properties()` accessors. `zones`, `nodes`, `records` and all write
+commands retain their output/behavior. This does not add commands to configure
+aging, transfers, forwarders or other excluded server features.
+
+| Output key | Samba `zoneinfo` attribute |
+|---|---|
+| `auto_created` | `fAutoCreated` |
+| `data_file` | `pszDataFile` |
+| `masters` | `aipMasters` |
+| `transfer_policy` | `fSecureSecondaries` |
+| `notify_policy` | `fNotifyLevel` |
+| `secondaries` | `aipSecondaries` |
+| `notify_servers` | `aipNotify` |
+| `uses_wins`, `uses_nbstat` | `fUseWins`, `fUseNbstat` |
+| `aging` | `fAging` |
+| `no_refresh_interval_hours`, `refresh_interval_hours` | `dwNoRefreshInterval`, `dwRefreshInterval` |
+| `available_for_scavenge_time_hours` | `dwAvailForScavengeTime` |
+| `scavenge_servers` | `aipScavengeServers` |
+| `rpc_structure_version` | `dwRpcStructureVersion` |
+| `forwarder_timeout_seconds`, `forwarder_slave` | `dwForwarderTimeout`, `fForwarderSlave` |
+| `local_masters` | `aipLocalMasters` |
+| `directory_partition_flags` | `dwDpFlags` |
+| `last_successful_soa_check`, `last_successful_transfer` | `dwLastSuccessfulSoaCheck`, `dwLastSuccessfulXfr` |
+| `queued_for_background_load`, `background_loading` | `fQueuedForBackgroundLoad`, `fBackgroundLoadInProgress` |
+| `last_transfer_attempt`, `last_transfer_result` | `dwLastXfrAttempt`, `dwLastXfrResult` |
+
+Lists contain quoted numeric IPv4/IPv6 addresses, for example
+`masters=["192.0.2.1", "2001:db8::1"]`. Absent and empty RPC lists both print
+`[]`; an absent file name prints `data_file=unavailable`. Optional strings use
+the same byte escaping as TXT, so a server-provided file name cannot inject
+terminal control sequences.
+
+Transfer policies print `any`, `ns_only`, `list_only`, `disabled` or `unknown`.
+Notify policies print `disabled`, `all_secondaries`, `list_only` or `unknown`.
+Directory-partition flags include the complete hexadecimal mask and recognized
+names, for example `directory_partition_flags=0x00000015 [autocreated, domain_default, enlisted]`.
+Unknown flag bits remain visible in the mask.
+
+Interval/timeout units are included in their keys. Transfer/check times are
+printed as raw server DWORDs, without conversion to dates or record-aging
+timestamps. Zero values may mean not applicable to this zone type.
+`last_transfer_result` is the server's status code; zero means success.
+`rpc_structure_version` is **not the Samba release or the DC version**.
 
 ## Write commands
 

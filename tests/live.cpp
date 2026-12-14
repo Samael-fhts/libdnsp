@@ -311,6 +311,9 @@ int main(int argc, char **argv)
             check(error, "zone_query");
             const auto info = dnsp_zone_get_info(zone.get(), &error);
             check(error, "zone_get_info");
+            const auto *properties = dnsp_zone_get_properties(zone.get(), &error);
+            check(error, "zone_get_properties");
+            require(properties != nullptr, "Missing zone properties");
             std::cout << "  " << info.name << " type=" << info.type << " reverse=" << unsigned(info.is_reverse) << std::endl;
         }
 
