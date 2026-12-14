@@ -381,7 +381,7 @@ int main(int argc, char **argv)
             return 0;
         }
 
-        // Tree node with both its own RR and a descendant: exercises has_records.
+        // Tree node with both its own RR and a descendant: exercises record_count.
         dnsp_record_view a{};
         a.type = DNSP_TYPE_A;
         a.data.a.address = "192.0.2.30";
@@ -398,7 +398,7 @@ int main(int argc, char **argv)
             check(error, "node_list_get");
             if (std::strcmp(node.name, "branch") == 0) {
                 branch_found = true;
-                require(node.has_children && node.has_records, "Branch metadata mismatch");
+                require(node.child_count == 1 && node.record_count == 1, "Branch metadata mismatch");
             }
         }
         require(branch_found, "Branch not enumerated");

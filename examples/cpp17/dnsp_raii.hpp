@@ -199,8 +199,8 @@ inline ZoneInfo copy_zone_info(const dnsp_zone_info &view)
 
 struct NodeInfo {
     std::string name; // Relative to the zone, not the enumerated parent.
-    bool has_records{};
-    bool has_children{};
+    uint32_t record_count{};
+    uint32_t child_count{};
 };
 
 
@@ -253,7 +253,7 @@ public:
         dnsp_error error{};
         const auto value = dnsp_node_list_get(handle_.get(), index, &error);
         check(error, "dnsp_node_list_get");
-        return {value.name ? value.name : "", value.has_records != 0, value.has_children != 0};
+        return {value.name ? value.name : "", value.record_count, value.child_count};
     }
 
 private:

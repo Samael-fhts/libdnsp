@@ -80,7 +80,7 @@ DC=dc.example.org
 |---|---|
 | `zones` | Forward/reverse zone summaries: name, type, direction, AD integration |
 | `zone-info ZONE` | Current exposed zone properties, directory partition/DN and state flags |
-| `nodes ZONE PARENT` | Immediate children with `has_records` / `has_children` flags |
+| `nodes ZONE PARENT` | Immediate children with 0/1 `HAS_RECORDS` / `HAS_CHILDREN`, derived from the library's node counts |
 | `records ZONE OWNER [TYPE]` | Records at one owner; type defaults to `ALL` |
 
 Zone summaries are not substitutes for `zone-info`. `nodes` and `records` are

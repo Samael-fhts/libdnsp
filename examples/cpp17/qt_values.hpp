@@ -67,13 +67,13 @@ inline ZoneInfo zone_info(const dnsp_example::ZoneInfo &source)
 
 struct NodeInfo {
     QString name;
-    bool has_records{};
-    bool has_children{};
+    quint32 record_count{};
+    quint32 child_count{};
 };
 
 inline NodeInfo node_info(const dnsp_example::NodeInfo &source)
 {
-    return {QString::fromStdString(source.name), source.has_records, source.has_children};
+    return {QString::fromStdString(source.name), source.record_count, source.child_count};
 }
 
 

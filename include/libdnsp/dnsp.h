@@ -389,8 +389,9 @@ void dnsp_zone_delete(dnsp_client *client,
  *
  * This is a read-only network operation, not recursive enumeration. It can
  * include intermediate names with children but no records of their own.
- * has_records and has_children describe each returned child; additional reads
- * may be needed to obtain these flags, so this is not an atomic tree snapshot.
+ * record_count and child_count describe each returned child's own records and
+ * immediate children. Additional reads may be needed to obtain record counts,
+ * so this is not an atomic tree snapshot. Counts cover authoritative data only.
  * Call again for individual children to traverse deeper levels. To read a
  * node's own records, use dnsp_records_list(), not this function.
  * @see dnsp_node_list_count, dnsp_node_list_get
@@ -422,7 +423,8 @@ size_t dnsp_node_list_count(const dnsp_node_list *nodes);
  * @return A shallow dnsp_node_info view by value, or a zero-initialized view
  *     on failure. name is relative to the zone, not the enumerated parent;
  *     its read-only string belongs to nodes and is valid until
- *     dnsp_node_list_free(nodes). has_records/has_children are 0/1 predicates.
+ *     dnsp_node_list_free(nodes). Test record_count/child_count against zero to
+ *     determine whether records/children exist; counts can be greater than one.
  *
  * No allocation, RPC or refresh is performed. Do not free the borrowed name.
  */

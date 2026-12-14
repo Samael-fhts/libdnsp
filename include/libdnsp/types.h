@@ -213,14 +213,15 @@ typedef struct dnsp_zone_create_options {
 /** A child-name view owned by a node-list result.
  * A tree node can have children without having records of its own.
  * Names are relative to the zone, not to the currently enumerated parent.
- * Predicates use 0/1. No separate empty-node creation is provided.
+ * Counts describe the selected authoritative-data view, not a recursive total.
+ * No separate empty-node creation is provided.
  */
 typedef struct dnsp_node_info {
     /** Borrowed name relative to the whole zone, e.g. "_ldap._tcp". */
     const char *name;
 
-    uint8_t has_records;  /**< 1 if the node has its own records, 0 otherwise. */
-    uint8_t has_children; /**< 1 if the node has children, 0 otherwise; enumeration is not recursive. */
+    uint32_t record_count; /**< Number of the node's own returned resource records. */
+    uint32_t child_count;  /**< Server-reported number of immediate child nodes. */
 } dnsp_node_info;
 
 

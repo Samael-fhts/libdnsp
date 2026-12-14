@@ -75,20 +75,20 @@ dnsp_node_list *dnsp_nodes_list(dnsp_client *client, const char *zone_name,
             goto fail;
         }
 
-        dst->has_children = src->dwChildCount != 0;
-        dst->has_records = src->wRecordCount != 0;
+        dst->child_count = src->dwChildCount;
+        dst->record_count = src->wRecordCount;
 
         /* Samba suppresses a child's RRs when that child also has children.
-         * Query that child's own RRs before declaring it an empty tree node.
+         * Query that child's own RRs before reporting its record count.
          */
-        if (dst->has_children) {
+        if (dst->child_count != 0) {
             dnsp_record_list *own = dnsp_records_list(client, list->zone_name, dst->name, DNSP_TYPE_ALL, error);
 
             if (!own) {
                 goto fail;
             }
 
-            dst->has_records = own->count != 0;
+            dst->record_count = (uint32_t)own->count;
             dnsp_record_list_free(own);
         }
     }

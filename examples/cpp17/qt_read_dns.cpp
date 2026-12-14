@@ -82,8 +82,8 @@ int main(int argc, char **argv)
         }
         out << "Selected: " << result.selected_zone->name << '\n';
         for (const auto &child : result.children) {
-            out << "Child: " << child.name << " records=" << child.has_records
-                << " children=" << child.has_children << '\n';
+            out << "Child: " << child.name << " records=" << child.record_count
+                << " children=" << child.child_count << '\n';
         }
         for (const auto &record : result.records) {
             out << "type=" << record.type << " ttl=" << record.ttl_seconds << ' ' << record.data << '\n';

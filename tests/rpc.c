@@ -261,7 +261,8 @@ int main(int argc, char **argv)
     CHECK(client->event_ctx && client->pipe && client->server);
     size_t baseline = talloc_total_blocks(client);
 
-    for (unsigned i = 0; i < 20; ++i) {
+    const unsigned iterations = 20;
+    for (unsigned i = 0; i < iterations; ++i) {
         TALLOC_CTX *ctx = talloc_new(client);
         CHECK(ctx != NULL);
         dnsp_error error;
@@ -288,8 +289,8 @@ int main(int argc, char **argv)
         talloc_free(ctx);
         CHECK(talloc_total_blocks(client) == baseline);
     }
-    CHECK(received == ((send_failure || loop_failure) ? 0u : 20u));
-    CHECK(probes == (expected == DNSP_ERROR_ZONE_NOT_FOUND ? 20u : 0u));
+    CHECK(received == ((send_failure || loop_failure) ? 0u : iterations));
+    CHECK(probes == (expected == DNSP_ERROR_ZONE_NOT_FOUND ? iterations : 0u));
     talloc_free(client);
     if (talloc_total_blocks(NULL) != initial_blocks) {
         talloc_report_full(NULL, stderr);

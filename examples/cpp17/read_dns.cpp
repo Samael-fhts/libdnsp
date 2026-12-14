@@ -34,8 +34,8 @@ int main(int argc, char **argv)
             const auto children = client.list_nodes(argv[3], argv[4]);
             for (size_t i = 0; i < children.size(); ++i) {
                 const auto child = children.at(i);
-                std::cout << "Child: " << child.name << " records=" << child.has_records
-                          << " children=" << child.has_children << '\n';
+                std::cout << "Child: " << child.name << " records=" << child.record_count
+                          << " children=" << child.child_count << '\n';
             }
 
             const auto records = client.list_records(argv[3], argv[4]);

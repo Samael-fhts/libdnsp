@@ -14,6 +14,20 @@
         } \
     } while (0)
 
+#define ARRAY_SIZE(array) (sizeof(array) / sizeof((array)[0]))
+
+enum mock_reply_kind {
+    REPLY_NORMAL,
+    REPLY_NULL_RECORDS,
+    REPLY_MISSING_NODES,
+    REPLY_MISSING_RECORDS,
+    REPLY_INVALID_TXT,
+    REPLY_MULTIPLE_NODES,
+    REPLY_MISSING_ZONE_NAME,
+    REPLY_MISSING_ZONES,
+    REPLY_EMPTY,
+};
+
 /* Only the transport boundary is replaced. Production name, conversion,
  * result, zone, node, record and compound-operation code runs unchanged.
  * Each CTest invocation starts with a fresh process and this zeroed state.
@@ -24,8 +38,13 @@ static struct {
     unsigned fail_update;
     unsigned unknown_update;
     unsigned fail_operation;
-    unsigned malformed;
+    enum mock_reply_kind reply;
+    unsigned enum_calls;
+    unsigned fail_enum;
     bool children;
+    bool node_counts;
+    uint16_t record_count;
+    uint32_t child_count;
 } mock;
 
 /* Fail one allocation boundary at a time in the directly compiled code.
@@ -116,18 +135,22 @@ bool dnsp_rpc_enum(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
     (void)type;
     CHECK(dnsp_error_begin(error));
     *out = NULL;
-    if (mock.malformed == 1) {
+    if (++mock.enum_calls == mock.fail_enum) {
+        dnsp_error_set(error, DNSP_ERROR_ACCESS_DENIED, 0, 0, "Injected enumeration denial");
+        return false;
+    }
+    if (mock.reply == REPLY_NULL_RECORDS) {
         return true;
     }
 
     struct DNS_RPC_RECORDS_ARRAY *raw = talloc_zero(ctx, struct DNS_RPC_RECORDS_ARRAY);
     CHECK(raw != NULL);
     *out = raw;
-    if (mock.malformed == 8) {
+    if (mock.reply == REPLY_EMPTY) {
         return true;
     }
-    raw->count = mock.malformed == 5 ? 2 : 1;
-    if (mock.malformed == 2) {
+    raw->count = mock.reply == REPLY_MULTIPLE_NODES ? 2 : 1;
+    if (mock.reply == REPLY_MISSING_NODES) {
         return true;
     }
     raw->rec = talloc_zero_array(raw, struct DNS_RPC_RECORDS, raw->count);
@@ -136,18 +159,28 @@ bool dnsp_rpc_enum(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
     CHECK(raw->rec[0].dnsNodeName.str != NULL);
     raw->rec[0].wRecordCount = 1;
     raw->rec[0].dwChildCount = mock.children && (flags & DNS_RPC_VIEW_ONLY_CHILDREN) ? 1 : 0;
-    if (mock.malformed == 3) {
+    if (mock.node_counts) {
+        raw->rec[0].wRecordCount = mock.children && (flags & DNS_RPC_VIEW_ONLY_CHILDREN) ? 0 : mock.record_count;
+        raw->rec[0].dwChildCount = flags & DNS_RPC_VIEW_ONLY_CHILDREN ? mock.child_count : 0;
+    }
+    if (mock.reply == REPLY_MISSING_RECORDS) {
         return true;
     }
-    raw->rec[0].records = talloc_zero(raw, struct DNS_RPC_RECORD);
-    CHECK(raw->rec[0].records != NULL);
-    raw->rec[0].records[0].wType = mock.malformed == 4 ? DNS_TYPE_TXT : DNS_TYPE_A;
-    raw->rec[0].records[0].dwTtlSeconds = 300;
-    if (mock.malformed == 4) {
-        raw->rec[0].records[0].data.txt.count = 1;
-    } else {
-        raw->rec[0].records[0].data.ipv4 = talloc_strdup(raw, "192.0.2.10");
-        CHECK(raw->rec[0].records[0].data.ipv4 != NULL);
+    if (raw->rec[0].wRecordCount != 0) {
+        raw->rec[0].records = talloc_zero_array(raw, struct DNS_RPC_RECORD, raw->rec[0].wRecordCount);
+        CHECK(raw->rec[0].records != NULL);
+    }
+    for (size_t i = 0; i < raw->rec[0].wRecordCount; ++i) {
+        struct DNS_RPC_RECORD *record = &raw->rec[0].records[i];
+
+        record->wType = mock.reply == REPLY_INVALID_TXT ? DNS_TYPE_TXT : DNS_TYPE_A;
+        record->dwTtlSeconds = 300;
+        if (mock.reply == REPLY_INVALID_TXT) {
+            record->data.txt.count = 1;
+        } else {
+            record->data.ipv4 = talloc_strdup(raw, "192.0.2.10");
+            CHECK(record->data.ipv4 != NULL);
+        }
     }
     return true;
 }
@@ -162,7 +195,7 @@ bool dnsp_rpc_query(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
     *type = DNSSRV_TYPEID_ZONE_INFO;
     data->ZoneInfo = talloc_zero(ctx, struct DNS_RPC_ZONE_INFO_LONGHORN);
     CHECK(data->ZoneInfo != NULL);
-    if (mock.malformed == 6) {
+    if (mock.reply == REPLY_MISSING_ZONE_NAME) {
         return true;
     }
     data->ZoneInfo->pszZoneName = talloc_strdup(data->ZoneInfo, zone);
@@ -186,17 +219,17 @@ bool dnsp_rpc_complex(dnsp_client *client, TALLOC_CTX *ctx,
     *type = DNSSRV_TYPEID_ZONE_LIST;
     data->ZoneList = talloc_zero(ctx, struct DNS_RPC_ZONE_LIST_DOTNET);
     CHECK(data->ZoneList != NULL);
-    if (mock.malformed == 8) {
+    if (mock.reply == REPLY_EMPTY) {
         return true;
     }
-    data->ZoneList->dwZoneCount = 2;
-    if (mock.malformed == 7) {
-        return true;
-    }
-    data->ZoneList->ZoneArray = talloc_zero_array(data->ZoneList, struct DNS_RPC_ZONE_DOTNET *, 2);
-    CHECK(data->ZoneList->ZoneArray != NULL);
     const char *names[] = {"0.192.in-addr.arpa", "2.0.192.in-addr.arpa"};
-    for (size_t i = 0; i < 2; ++i) {
+    data->ZoneList->dwZoneCount = ARRAY_SIZE(names);
+    if (mock.reply == REPLY_MISSING_ZONES) {
+        return true;
+    }
+    data->ZoneList->ZoneArray = talloc_zero_array(data->ZoneList, struct DNS_RPC_ZONE_DOTNET *, ARRAY_SIZE(names));
+    CHECK(data->ZoneList->ZoneArray != NULL);
+    for (size_t i = 0; i < ARRAY_SIZE(names); ++i) {
         struct DNS_RPC_ZONE_DOTNET *zone = talloc_zero(data->ZoneList, struct DNS_RPC_ZONE_DOTNET);
         CHECK(zone != NULL);
         data->ZoneList->ZoneArray[i] = zone;
@@ -268,7 +301,7 @@ static void names_normalization(void)
     CHECK(name && strcmp(name, "host.example.org.") == 0);
 
     const char *invalid[] = {NULL, "", ".example", "a..b", "a..", "a b", "a/b", "a@b", "\xc3\xa9.example"};
-    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+    for (size_t i = 0; i < ARRAY_SIZE(invalid); ++i) {
         CHECK(dnsp_name_normalize(ctx, invalid[i], &error) == NULL);
         CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT);
     }
@@ -305,7 +338,7 @@ static void names_owners(void)
         {".", "WWW.Example.Org.", "www.example.org"},
         {".", ".", "@"},
     };
-    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+    for (size_t i = 0; i < ARRAY_SIZE(cases); ++i) {
         char *owner = dnsp_name_owner(ctx, cases[i].zone, cases[i].input, &error);
         CHECK(owner && strcmp(owner, cases[i].expected) == 0);
     }
@@ -530,7 +563,7 @@ static void result_lifetime(void)
     CHECK(dnsp_zone_list_count(zones) == 2);
     CHECK(strcmp(dnsp_zone_list_get(zones, 1, &error).name, "2.0.192.in-addr.arpa") == 0);
     dnsp_node_info child = dnsp_node_list_get(nodes, 0, &error);
-    CHECK(strcmp(child.name, "child") == 0 && child.has_children && child.has_records);
+    CHECK(strcmp(child.name, "child") == 0 && child.child_count == 1 && child.record_count == 1);
     CHECK(dnsp_record_list_get(records, 1, &error) == NULL);
     CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT);
     dnsp_record_set((dnsp_record *)entry, &view, &error);
@@ -551,16 +584,18 @@ static void malformed_lists(void)
     dnsp_error error;
     const size_t blocks = talloc_total_blocks(NULL);
 
-    for (unsigned mode = 1; mode <= 5; ++mode) {
-        mock.malformed = mode;
+    const enum mock_reply_kind replies[] = {REPLY_NULL_RECORDS, REPLY_MISSING_NODES,
+        REPLY_MISSING_RECORDS, REPLY_INVALID_TXT, REPLY_MULTIPLE_NODES};
+    for (size_t i = 0; i < ARRAY_SIZE(replies); ++i) {
+        mock.reply = replies[i];
         CHECK(dnsp_records_list(client, "example.org", "host", DNSP_TYPE_ALL, &error) == NULL);
         CHECK(error.code == DNSP_ERROR_INVALID_RESPONSE);
         CHECK(talloc_total_blocks(NULL) == blocks);
     }
-    mock.malformed = 6;
+    mock.reply = REPLY_MISSING_ZONE_NAME;
     CHECK(dnsp_zone_query(client, "example.org", &error) == NULL);
     CHECK(error.code == DNSP_ERROR_INVALID_RESPONSE);
-    mock.malformed = 7;
+    mock.reply = REPLY_MISSING_ZONES;
     CHECK(dnsp_zones_list(client, &error) == NULL);
     CHECK(error.code == DNSP_ERROR_INVALID_RESPONSE);
     CHECK(talloc_total_blocks(NULL) == blocks);
@@ -571,7 +606,7 @@ static void empty_results(void)
 {
     dnsp_client *client = client_new();
     dnsp_error error;
-    mock.malformed = 8;
+    mock.reply = REPLY_EMPTY;
     dnsp_record_list *records = dnsp_records_list(client, "example.org", "host", DNSP_TYPE_A, &error);
     CHECK(records && error.code == DNSP_OK && dnsp_record_list_count(records) == 0);
     CHECK(dnsp_record_list_get(records, 0, &error) == NULL);
@@ -586,13 +621,59 @@ static void empty_results(void)
     talloc_free(client);
 }
 
+static void node_counts(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_error error;
+    mock.node_counts = true;
+
+    const struct { uint16_t records; uint32_t children; } cases[] = {
+        {7, 0}, {7, 13}, {0, 0}, {0, 13}, {1, UINT32_MAX},
+    };
+    for (size_t i = 0; i < ARRAY_SIZE(cases); ++i) {
+        mock.record_count = cases[i].records;
+        mock.child_count = cases[i].children;
+        mock.children = cases[i].children != 0;
+        mock.enum_calls = 0;
+
+        dnsp_node_list *nodes = dnsp_nodes_list(client, "example.org", "branch", &error);
+        CHECK(nodes && error.code == DNSP_OK);
+        CHECK(mock.enum_calls == (cases[i].children ? 2 : 1));
+        dnsp_node_info child = dnsp_node_list_get(nodes, 0, &error);
+        CHECK(error.code == DNSP_OK && strcmp(child.name, "child.branch") == 0);
+        CHECK(child.record_count == cases[i].records);
+        CHECK(child.child_count == cases[i].children);
+        child = dnsp_node_list_get(nodes, 1, &error);
+        CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT);
+        CHECK(child.name == NULL && child.record_count == 0 && child.child_count == 0);
+        dnsp_node_list_free(nodes);
+    }
+
+    talloc_free(client);
+}
+
+static void node_count_failure(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_error error;
+    mock.children = true;
+    mock.fail_enum = 2;
+    size_t blocks = talloc_total_blocks(NULL);
+
+    CHECK(dnsp_nodes_list(client, "example.org", "@", &error) == NULL);
+    CHECK(error.code == DNSP_ERROR_ACCESS_DENIED && mock.enum_calls == 2);
+    CHECK(talloc_total_blocks(NULL) == blocks);
+
+    talloc_free(client);
+}
+
 static void unsupported_writes(void)
 {
     dnsp_client *client = client_new();
     dnsp_error error;
     const dnsp_record_type types[] = {DNSP_TYPE_NS, DNSP_TYPE_SOA};
 
-    for (size_t i = 0; i < 2; ++i) {
+    for (size_t i = 0; i < ARRAY_SIZE(types); ++i) {
         dnsp_record_view view = {0};
         view.type = types[i];
         if (view.type == DNSP_TYPE_NS) {
@@ -717,13 +798,15 @@ int main(int argc, char **argv)
         {"result_lifetime", result_lifetime},
         {"malformed_lists", malformed_lists},
         {"empty_results", empty_results},
+        {"node_counts", node_counts},
+        {"node_count_failure", node_count_failure},
         {"unsupported_writes", unsupported_writes},
         {"compound_stop", compound_stop},
         {"compound_partial", compound_partial},
     };
 
     if (argc == 2) {
-        for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        for (size_t i = 0; i < ARRAY_SIZE(cases); ++i) {
             if (strcmp(argv[1], cases[i].name) == 0) {
                 talloc_enable_null_tracking();
                 const size_t blocks = talloc_total_blocks(NULL);

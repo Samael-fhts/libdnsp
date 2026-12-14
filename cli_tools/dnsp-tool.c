@@ -583,7 +583,8 @@ static bool list_nodes(dnsp_client *client, const struct operation *operation, d
         if (error->code != DNSP_OK) {
             break;
         }
-        printf("%s\t%u\t%u\n", info.name, (unsigned)info.has_records, (unsigned)info.has_children);
+        printf("%s\t%u\t%u\n", info.name,
+               (unsigned)(info.record_count != 0), (unsigned)(info.child_count != 0));
     }
 
     dnsp_node_list_free(nodes);
