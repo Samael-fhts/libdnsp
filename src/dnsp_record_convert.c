@@ -148,6 +148,7 @@ bool dnsp_record_assign(dnsp_record *record, const dnsp_record_view *view, dnsp_
     talloc_free(record->value_ctx);
     record->value_ctx = ctx;
     record->value = copied;
+    memset(&record->metadata, 0, sizeof(record->metadata));
     return true;
 }
 
@@ -285,6 +286,9 @@ bool dnsp_record_from_rpc(dnsp_record *record, const struct DNS_RPC_RECORD *in, 
     }
 
     if (dnsp_record_assign(record, &view, error)) {
+        record->metadata.available = 1;
+        record->metadata.flags = in->dwFlags;
+        record->metadata.timestamp = in->dwTimeStamp;
         return true;
     }
     if (error->code != DNSP_ERROR_INVALID_ARGUMENT) {

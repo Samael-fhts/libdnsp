@@ -440,7 +440,8 @@ typedef union dnsp_record_data {
     dnsp_soa_data soa;     /**< Payload for DNSP_TYPE_SOA; read-only on the server. */
 } dnsp_record_data;
 
-/** Complete non-owning RR view; type selects the union member.
+/** Non-owning RR value view; type selects the union member.
+ * Server metadata is inspected separately with dnsp_record_get_metadata().
  * Owner/zone are supplied separately to server operations. MX/SRV/SOA names
  * are absolute, just like dnsp_name_data.target. ttl_seconds is the RR TTL,
  * distinct from SOA's minimum_ttl_seconds.
@@ -458,6 +459,38 @@ typedef struct dnsp_record_view {
 
     dnsp_record_data data; /**< Non-owning payload for the selected type. */
 } dnsp_record_view;
+
+/** Mask of the MS-DNSP record rank in dnsp_record_metadata.flags. */
+#define DNSP_RECORD_RANK_MASK UINT32_C(0x000000ff)
+/** Rank of an authoritative-zone record. */
+#define DNSP_RECORD_RANK_ZONE UINT32_C(0x000000f0)
+/** Rank of a glue address in an authoritative zone. */
+#define DNSP_RECORD_RANK_GLUE UINT32_C(0x00000080)
+/** Rank of an NS delegation record in an authoritative zone. */
+#define DNSP_RECORD_RANK_NS_GLUE UINT32_C(0x00000082)
+/** Rank of a preconfigured root hint. */
+#define DNSP_RECORD_RANK_ROOT_HINT UINT32_C(0x00000008)
+/** MS-DNSP flag indicating unknown/wire-format resource-record data. */
+#define DNSP_RECORD_FLAG_WIRE_FORMAT UINT32_C(0x00100000)
+/** MS-DNSP flag indicating an authoritative, locally hosted zone root. */
+#define DNSP_RECORD_FLAG_AUTH_ZONE_ROOT UINT32_C(0x20000000)
+/** MS-DNSP flag indicating a zone root (not necessarily locally hosted). */
+#define DNSP_RECORD_FLAG_ZONE_ROOT UINT32_C(0x40000000)
+/** MS-DNSP flag indicating cached data. */
+#define DNSP_RECORD_FLAG_CACHE_DATA UINT32_C(0x80000000)
+
+/** Read-only server metadata, separate from a record's writable value.
+ * Obtain with dnsp_record_get_metadata(). Check available before interpreting
+ * flags/timestamp: a local record has no observed server metadata. Unknown
+ * flags are retained. The RPC header's dwSerial is intentionally not exposed;
+ * MS-DNSP requires it to be ignored (unrelated to dnsp_soa_data.serial).
+ */
+typedef struct dnsp_record_metadata {
+    uint8_t available; /**< 1 for a decoded server record; 0 for a local value. */
+
+    uint32_t flags;     /**< Raw dwFlags: low-byte rank plus MS-DNSP flags; zero if unavailable. */
+    uint32_t timestamp; /**< Raw dwTimeStamp: UTC hours since 1601-01-01; zero means static only if available. */
+} dnsp_record_metadata;
 
 
 

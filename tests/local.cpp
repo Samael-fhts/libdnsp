@@ -68,6 +68,9 @@ static void null_contract()
     CHECK(dnsp_zone_get_properties(nullptr, &error) == nullptr);
     CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT);
     CHECK(dnsp_zone_get_properties(nullptr, nullptr) == nullptr);
+    CHECK(dnsp_record_get_metadata(nullptr, &error) == nullptr);
+    CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT);
+    CHECK(dnsp_record_get_metadata(nullptr, nullptr) == nullptr);
 
     auto renamed = dnsp_record_rename(nullptr, nullptr, &error);
     CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT);
@@ -95,6 +98,10 @@ static void deep_copy()
     success(error);
     CHECK(std::strcmp(output.data.a.address, "192.0.2.10") == 0);
     CHECK(output.ttl_seconds == 300);
+    const auto *metadata = dnsp_record_get_metadata(record.get(), &error);
+    success(error);
+    CHECK(metadata && metadata->available == 0 && metadata->flags == 0 && metadata->timestamp == 0);
+    CHECK(dnsp_record_get_metadata(record.get(), nullptr) == nullptr);
 }
 
 static void self_assignment()

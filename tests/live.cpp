@@ -101,6 +101,13 @@ static Records read(dnsp_client *client, const std::string &zone, const char *ow
     dnsp_error error{};
     Records result(dnsp_records_list(client, zone.c_str(), owner, type, &error), &dnsp_record_list_free);
     check(error, "records_list");
+    for (size_t i = 0; i < dnsp_record_list_count(result.get()); ++i) {
+        const auto *record = dnsp_record_list_get(result.get(), i, &error);
+        check(error, "record_list_get");
+        const auto *metadata = dnsp_record_get_metadata(record, &error);
+        check(error, "record_get_metadata");
+        require(metadata && metadata->available == 1, "Missing server metadata");
+    }
     return result;
 }
 
@@ -523,6 +530,9 @@ int main(int argc, char **argv)
         dnsp_record_get(saved, &saved_view, &error);
         check(error, "snapshot view after close");
         require(std::strcmp(saved_view.data.a.address, "192.0.2.30") == 0, "Snapshot invalidated by close");
+        const auto *metadata = dnsp_record_get_metadata(saved, &error);
+        check(error, "metadata after close");
+        require(metadata && metadata->available == 1, "Metadata invalidated by close");
         client.reset(dnsp_client_open(&options, &error));
         check(error, "client reopen for cleanup");
         cleanup();

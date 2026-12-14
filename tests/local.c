@@ -33,6 +33,15 @@ int main(void)
     }
 
     dnsp_record_set(record, &output, &error);
+    if (error.code != DNSP_OK) {
+        dnsp_record_free(record);
+        return 1;
+    }
+    const dnsp_record_metadata *metadata = dnsp_record_get_metadata(record, &error);
+    if (!metadata || error.code != DNSP_OK || metadata->available || metadata->flags || metadata->timestamp) {
+        dnsp_record_free(record);
+        return 1;
+    }
     dnsp_record_free(record);
     if (error.code != DNSP_OK) {
         return 1;

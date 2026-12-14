@@ -77,10 +77,18 @@ These are tests of internal implementation sources, like the existing internal
 tests, not a new binary-input API of the installed shared library. Internal NDR
 symbols remain private. All tests are offline and assert even with `NDEBUG`.
 
-The **18 offline scenarios** cover all nine readable record types, TXT parts
+The **19 offline scenarios** cover all nine readable record types, TXT parts
 including an empty part and a 255-byte part, zero TTL, SOA timers, empty results,
 multiple records and multiple nodes. They also check rejection of truncated
 headers/payloads and trailing record data.
+
+The public metadata accessor is checked alongside record values, after the
+decoded RPC storage has been freed. `record_metadata` additionally derives an
+NDR32 header with a nonzero timestamp and unknown flag bits from `record_a.bin`
+in memory; it creates no new fixture and uses no libdnsp encoder for its input.
+The frozen vectors' nonzero `dwSerial` tests decoding only: this RPC-header
+field is ignored by the public API and is zero in outgoing requests, as required
+by MS-DNSP. It is not the SOA serial number in the payload.
 
 From the repository root, after configuring with `DNSP_BUILD_TESTS=ON`:
 

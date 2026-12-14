@@ -98,6 +98,9 @@ create, use and close it in **one thread**, without overlapping calls.
   own `std::string` data.
 - `RecordList::at()` allocates an **independent deep copy** that outlives the list.
   The C function `dnsp_record_list_get()` instead returns a borrowed const pointer.
+  This wrapper copies the writable value only, not server metadata. Inspect
+  `dnsp_record_get_metadata()` on the original list-owned C record when needed;
+  local copies correctly report `available == 0`.
 - `Record::clone()` makes a deep copy; `std::move` only transfers ownership.
 - `Record::view()` is still borrowed: its pointers remain valid until the record
   is destroyed or `set()` succeeds. Copying a view does not copy its strings.

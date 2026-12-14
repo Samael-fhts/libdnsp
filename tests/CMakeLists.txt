@@ -51,6 +51,7 @@ foreach(case IN ITEMS names_normalization names_owners names_reverse conversions
         conversions_decode malformed_rpc allocation_stability allocation_failures result_lifetime malformed_lists
         empty_results node_counts node_count_failure zone_properties zone_empty_properties zone_address_families
         zone_property_policies zone_malformed_properties zone_allocation_failures
+        record_metadata record_metadata_failures record_metadata_writes
         unsupported_writes compound_stop compound_partial)
     add_test(NAME dnsp.internal.${case} COMMAND dnsp_test_internal ${case})
     set_tests_properties(dnsp.internal.${case} PROPERTIES LABELS "local;unit" TIMEOUT 20)
@@ -95,6 +96,9 @@ add_test(NAME dnsp.ndr.trailing_record
     COMMAND dnsp_test_ndr trailing_record "${ndr_fixture_dir}/record_a.bin")
 set_tests_properties(dnsp.ndr.truncated_record dnsp.ndr.truncated_array dnsp.ndr.trailing_record
     PROPERTIES LABELS "local;unit;ndr" TIMEOUT 20)
+add_test(NAME dnsp.ndr.record_metadata
+    COMMAND dnsp_test_ndr record_metadata "${ndr_fixture_dir}/record_a.bin")
+set_tests_properties(dnsp.ndr.record_metadata PROPERTIES LABELS "local;unit;ndr" TIMEOUT 20)
 
 # Real event-loop waiting, with generated send/recv replaced by local replies.
 add_executable(dnsp_tevent_baseline tevent_baseline.c)

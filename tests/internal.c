@@ -76,6 +76,7 @@ static struct {
     unsigned query_calls;
     enum zone_address_slot address_list;
     enum mock_address_kind address_kind;
+    bool check_metadata_writes;
 } mock;
 
 /* Fail one allocation boundary at a time in the directly compiled code.
@@ -206,6 +207,8 @@ bool dnsp_rpc_enum(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
 
         record->wType = mock.reply == REPLY_INVALID_TXT ? DNS_TYPE_TXT : DNS_TYPE_A;
         record->dwTtlSeconds = 300;
+        record->dwFlags = DNS_RANK_ZONE;
+        record->dwTimeStamp = 1234567;
         if (mock.reply == REPLY_INVALID_TXT) {
             record->data.txt.count = 1;
         } else {
@@ -411,6 +414,15 @@ bool dnsp_rpc_update(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
     CHECK(zone && owner && (add || remove));
     CHECK(dnsp_error_begin(error));
     ++mock.updates;
+    if (mock.check_metadata_writes) {
+        const struct DNS_RPC_RECORD_BUF *buffers[] = {add, remove};
+        for (size_t i = 0; i < ARRAY_SIZE(buffers); ++i) {
+            if (buffers[i]) {
+                CHECK(buffers[i]->rec.dwFlags == 0 && buffers[i]->rec.dwSerial == 0);
+                CHECK(buffers[i]->rec.dwTimeStamp == 0 && buffers[i]->rec.dwReserved == 0);
+            }
+        }
+    }
     if (add && add->rec.wType == DNS_TYPE_PTR) {
         CHECK(strcmp(zone, "2.0.192.in-addr.arpa") == 0);
         CHECK(strcmp(owner, "10") == 0);
@@ -701,6 +713,9 @@ static void result_lifetime(void)
     dnsp_record_view view;
     dnsp_record_get(entry, &view, &error);
     CHECK(strcmp(view.data.a.address, "192.0.2.10") == 0);
+    const dnsp_record_metadata *metadata = dnsp_record_get_metadata(entry, &error);
+    CHECK(metadata && error.code == DNSP_OK && metadata->available == 1);
+    CHECK(metadata->flags == DNSP_RECORD_RANK_ZONE && metadata->timestamp == 1234567);
     CHECK(strcmp(dnsp_zone_get_info(zone, &error).name, "example.org") == 0);
     CHECK(dnsp_zone_list_count(zones) == 2);
     CHECK(strcmp(dnsp_zone_list_get(zones, 1, &error).name, "2.0.192.in-addr.arpa") == 0);
@@ -760,6 +775,129 @@ static void empty_results(void)
     dnsp_record_list_free(records);
     dnsp_node_list_free(nodes);
     dnsp_zone_list_free(zones);
+    talloc_free(client);
+}
+
+static void record_metadata(void)
+{
+    dnsp_record *record = address_record();
+    dnsp_error error;
+    const dnsp_record_metadata *metadata = dnsp_record_get_metadata(record, &error);
+    CHECK(metadata && error.code == DNSP_OK && metadata->available == 0);
+    CHECK(metadata->flags == 0 && metadata->timestamp == 0);
+
+    struct DNS_RPC_RECORD raw = {0};
+    raw.wType = DNS_TYPE_A;
+    raw.data.ipv4 = "192.0.2.20";
+    raw.dwFlags = DNSP_RECORD_RANK_NS_GLUE | DNSP_RECORD_FLAG_ZONE_ROOT | 0x10000;
+    raw.dwTimeStamp = 1234567;
+    CHECK(dnsp_record_from_rpc(record, &raw, &error));
+    metadata = dnsp_record_get_metadata(record, &error);
+    CHECK(metadata && error.code == DNSP_OK && metadata->available == 1);
+    CHECK((metadata->flags & DNSP_RECORD_RANK_MASK) == DNSP_RECORD_RANK_NS_GLUE);
+    CHECK(metadata->flags == raw.dwFlags && metadata->timestamp == raw.dwTimeStamp);
+
+    dnsp_record_view view;
+    dnsp_record_get(record, &view, &error);
+    dnsp_record *copy = dnsp_record_create(&view, &error);
+    CHECK(copy && error.code == DNSP_OK);
+    const dnsp_record_metadata *local = dnsp_record_get_metadata(copy, &error);
+    CHECK(local && local->available == 0 && local->flags == 0 && local->timestamp == 0);
+    dnsp_record_free(copy);
+    dnsp_record_set(record, &view, &error);
+    CHECK(error.code == DNSP_OK);
+    metadata = dnsp_record_get_metadata(record, &error);
+    CHECK(metadata->available == 0 && metadata->flags == 0 && metadata->timestamp == 0);
+
+    raw.dwFlags = raw.dwTimeStamp = 0;
+    CHECK(dnsp_record_from_rpc(record, &raw, &error));
+    metadata = dnsp_record_get_metadata(record, &error);
+    CHECK(metadata->available == 1 && metadata->flags == 0 && metadata->timestamp == 0);
+    CHECK(mock.enum_calls == 0 && mock.query_calls == 0 && mock.updates == 0);
+    dnsp_record_free(record);
+}
+
+static void record_metadata_failures(void)
+{
+    dnsp_record *record = address_record();
+    dnsp_error error;
+    struct DNS_RPC_RECORD raw = {0};
+    raw.wType = DNS_TYPE_A;
+    raw.data.ipv4 = "192.0.2.10";
+    raw.dwFlags = DNSP_RECORD_RANK_ZONE;
+    raw.dwTimeStamp = 1234567;
+    CHECK(dnsp_record_from_rpc(record, &raw, &error));
+    const dnsp_record_metadata before = *dnsp_record_get_metadata(record, &error);
+    const size_t blocks = talloc_total_blocks(record);
+
+    dnsp_record_view invalid = {0};
+    invalid.type = DNSP_TYPE_A;
+    invalid.data.a.address = "invalid";
+    dnsp_record_set(record, &invalid, &error);
+    CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT);
+    CHECK(record->metadata.available == before.available && record->metadata.flags == before.flags);
+    CHECK(record->metadata.timestamp == before.timestamp);
+
+    raw.wType = DNS_TYPE_TXT;
+    memset(&raw.data, 0, sizeof(raw.data));
+    raw.data.txt.count = 1;
+    CHECK(!dnsp_record_from_rpc(record, &raw, &error));
+    CHECK(error.code == DNSP_ERROR_INVALID_RESPONSE && record->metadata.available == 1);
+    CHECK(record->metadata.flags == before.flags && record->metadata.timestamp == before.timestamp);
+
+    raw.wType = DNS_TYPE_CNAME;
+    raw.data.name.str = "Target.Example.ORG";
+    raw.dwFlags = DNSP_RECORD_FLAG_AUTH_ZONE_ROOT;
+    raw.dwTimeStamp = 7654321;
+    bool succeeded = false;
+    unsigned failed = 0;
+    for (long allocation = 0; allocation < 32; ++allocation) {
+        CHECK(dnsp_error_begin(&error));
+        fail_after = allocation;
+        bool ok = dnsp_record_from_rpc(record, &raw, &error);
+        fail_after = -1;
+        if (ok) {
+            CHECK(error.code == DNSP_OK);
+            CHECK(record->metadata.flags == raw.dwFlags && record->metadata.timestamp == raw.dwTimeStamp);
+            succeeded = true;
+            break;
+        }
+        CHECK(error.code == DNSP_ERROR_NO_MEMORY && talloc_total_blocks(record) == blocks);
+        CHECK(record->metadata.available == 1 && record->metadata.flags == before.flags);
+        CHECK(record->metadata.timestamp == before.timestamp);
+        ++failed;
+    }
+    CHECK(succeeded && failed >= 2);
+
+    dnsp_record_free(record);
+}
+
+static void record_metadata_writes(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_record *record = address_record();
+    dnsp_error error;
+    struct DNS_RPC_RECORD raw = {0};
+    raw.wType = DNS_TYPE_A;
+    raw.data.ipv4 = "192.0.2.10";
+    raw.dwFlags = DNSP_RECORD_RANK_ZONE | DNSP_RECORD_FLAG_ZONE_ROOT;
+    raw.dwTimeStamp = 1234567;
+    CHECK(dnsp_record_from_rpc(record, &raw, &error));
+    mock.check_metadata_writes = true;
+
+    dnsp_record_add(client, "example.org", "host", record, &error);
+    CHECK(error.code == DNSP_OK);
+    dnsp_record_update(client, "example.org", "host", record, record, &error);
+    CHECK(error.code == DNSP_OK);
+    dnsp_record_update_ttl(client, "example.org", "host", record, 600, &error);
+    CHECK(error.code == DNSP_OK);
+    dnsp_record_delete(client, "example.org", "host", record, &error);
+    CHECK(error.code == DNSP_OK && mock.updates == 4);
+    const dnsp_record_metadata *metadata = dnsp_record_get_metadata(record, &error);
+    CHECK(metadata && metadata->available == 1);
+    CHECK(metadata->flags == raw.dwFlags && metadata->timestamp == raw.dwTimeStamp);
+
+    dnsp_record_free(record);
     talloc_free(client);
 }
 
@@ -1181,6 +1319,9 @@ int main(int argc, char **argv)
         {"zone_property_policies", zone_property_policies},
         {"zone_malformed_properties", zone_malformed_properties},
         {"zone_allocation_failures", zone_allocation_failures},
+        {"record_metadata", record_metadata},
+        {"record_metadata_failures", record_metadata_failures},
+        {"record_metadata_writes", record_metadata_writes},
         {"unsupported_writes", unsupported_writes},
         {"compound_stop", compound_stop},
         {"compound_partial", compound_partial},

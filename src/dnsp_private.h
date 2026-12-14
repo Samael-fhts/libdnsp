@@ -55,6 +55,7 @@ struct dnsp_record {
     bool standalone;
 
     dnsp_record_view value;
+    dnsp_record_metadata metadata;
 };
 
 

@@ -489,6 +489,8 @@ void dnsp_node_list_free(dnsp_node_list *nodes);
  * This is a local operation: no RPC is sent and no server record is created.
  * Address strings and DNS targets are normalized in the copy. A record value
  * contains neither its zone nor owner name; pass those to server operations.
+ * Server metadata is unavailable on this local value, even if the input view
+ * was borrowed from a server-read record. Copy metadata separately if needed.
  * NS/SOA can be represented locally but cannot currently be written to the DC.
  * @see dnsp_record_get, dnsp_record_set, dnsp_record_add
  */
@@ -513,6 +515,7 @@ dnsp_record *dnsp_record_create(const dnsp_record_view *view, dnsp_error *error)
  * call invalidates every previous view of record, even when the new value is
  * equivalent; obtain a fresh view with dnsp_record_get(). The record handle
  * itself remains valid. Updating this local object never updates server DNS.
+ * A successful set clears any server metadata; a failed set preserves it.
  */
 void dnsp_record_set(dnsp_record *record,
                      const dnsp_record_view *view,
@@ -538,8 +541,33 @@ void dnsp_record_set(dnsp_record *record,
  * successful view to dnsp_record_create().
  */
 void dnsp_record_get(const dnsp_record *record,
-                     dnsp_record_view *out_view,
-                     dnsp_error *error);
+                      dnsp_record_view *out_view,
+                      dnsp_error *error);
+
+/**
+ * @brief Borrow the observed server metadata of one record.
+ *
+ * @param[in] record Required live standalone or list-owned record.
+ * @param[out] error Required writable status/diagnostic output. DNSP_OK on
+ *     success; DNSP_ERROR_INVALID_ARGUMENT when record is NULL.
+ * @return A borrowed read-only metadata pointer, or NULL on failure. A local
+ *     value also returns a non-NULL pointer, with available == 0 and zero fields.
+ *
+ * No allocation or RPC is performed. Decoded server records have available == 1,
+ * even when their timestamp/flags are zero. The timestamp is in UTC hours since
+ * 1601-01-01, not Unix seconds. A zero server timestamp denotes a static record.
+ * The low byte of flags is the rank; use DNSP_RECORD_RANK_MASK to extract it.
+ * Unknown flag bits are retained. Writes do not copy this metadata into RPC
+ * requests or refresh the snapshot; reread the server to observe new metadata.
+ *
+ * The pointer expires with dnsp_record_free() or a successful dnsp_record_set()
+ * for a standalone record, or dnsp_record_list_free() for a list entry. It
+ * survives client close while its owning record/list remains alive. Do not
+ * modify or free it. Creating a local copy from a value view does not copy
+ * server metadata.
+ */
+const dnsp_record_metadata *dnsp_record_get_metadata(const dnsp_record *record,
+                                                     dnsp_error *error);
 
 /**
  * @brief Release a standalone local resource record and its value storage.

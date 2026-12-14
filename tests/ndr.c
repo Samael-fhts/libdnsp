@@ -265,6 +265,9 @@ static void check_record(const dnsp_record *record, const struct record_case *ex
     dnsp_record_get(record, &view, &error);
     CHECK(error.code == DNSP_OK);
     check_view(&view, &expected->value);
+    const dnsp_record_metadata *metadata = dnsp_record_get_metadata(record, &error);
+    CHECK(metadata && error.code == DNSP_OK && metadata->available == 1);
+    CHECK(metadata->flags == DNSP_RECORD_RANK_ZONE && metadata->timestamp == 0);
 }
 
 
@@ -433,6 +436,43 @@ static void test_array(const struct array_case *expected)
     talloc_free(output);
 }
 
+static void test_metadata(void)
+{
+    TALLOC_CTX *input = talloc_new(NULL);
+    CHECK(input != NULL);
+    DATA_BLOB blob = load_fixture(input);
+    CHECK(blob.length == 28);
+    /* Derive a record with nonzero timestamp and unknown flag bits from the
+     * frozen NDR32 header; do not generate bytes using libdnsp's encoder.
+     */
+    enum { FLAGS_OFFSET = 4, TIMESTAMP_OFFSET = 16 };
+    const uint8_t flags_bytes[] = {0x82, 0, 1, 0x40};
+    const uint8_t timestamp_bytes[] = {1, 2, 3, 4};
+    memcpy(blob.data + FLAGS_OFFSET, flags_bytes, sizeof(flags_bytes));
+    memcpy(blob.data + TIMESTAMP_OFFSET, timestamp_bytes, sizeof(timestamp_bytes));
+    struct DNS_RPC_RECORD raw = {0};
+    CHECK(pull_record(&blob, input, &raw) == NDR_ERR_SUCCESS);
+    CHECK(raw.dwFlags == 0x40010082 && raw.dwTimeStamp == 0x04030201);
+
+    dnsp_error error;
+    dnsp_record *record = dnsp_record_create(&record_cases[RECORD_A].value, &error);
+    CHECK(record && error.code == DNSP_OK);
+    CHECK(dnsp_record_from_rpc(record, &raw, &error));
+    talloc_free(input);
+    const dnsp_record_metadata *metadata = dnsp_record_get_metadata(record, &error);
+    CHECK(metadata && error.code == DNSP_OK && metadata->available == 1);
+    CHECK(metadata->flags == 0x40010082 && metadata->timestamp == 0x04030201);
+    dnsp_record_view view;
+    dnsp_record_get(record, &view, &error);
+    check_view(&view, &record_cases[RECORD_A].value);
+
+    struct DNS_RPC_RECORD_BUF encoded;
+    CHECK(dnsp_record_to_rpc(NULL, &view, &encoded, &error));
+    CHECK(encoded.rec.dwFlags == 0 && encoded.rec.dwTimeStamp == 0 && encoded.rec.dwSerial == 0);
+    dnsp_record_free(record);
+    CHECK(enum_calls == 0);
+}
+
 static void test_invalid(const char *name)
 {
     TALLOC_CTX *input = talloc_new(NULL);
@@ -483,6 +523,11 @@ int main(int argc, char **argv)
     }
 
     fixture_path = argv[2];
+    if (strcmp(argv[1], "record_metadata") == 0) {
+        test_metadata();
+        printf("PASS: metadata derived from %s\n", fixture_path);
+        return EXIT_SUCCESS;
+    }
     memset(long_txt, 'x', sizeof(long_txt) - 1);
 
     for (size_t i = 0; i < RECORD_COUNT; ++i) {

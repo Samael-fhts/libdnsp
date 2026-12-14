@@ -57,6 +57,19 @@ void dnsp_record_get(const dnsp_record *record, dnsp_record_view *out_view, dnsp
     *out_view = record->value;
 }
 
+const dnsp_record_metadata *dnsp_record_get_metadata(const dnsp_record *record, dnsp_error *error)
+{
+    if (!dnsp_error_begin(error)) {
+        return NULL;
+    }
+    if (!record) {
+        dnsp_error_set(error, DNSP_ERROR_INVALID_ARGUMENT, 0, 0, "Record is NULL");
+        return NULL;
+    }
+
+    return &record->metadata;
+}
+
 void dnsp_record_free(dnsp_record *record)
 {
     if (record && record->standalone) {
