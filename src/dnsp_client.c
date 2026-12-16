@@ -195,6 +195,12 @@ dnsp_client *dnsp_client_open(const dnsp_client_options *options, dnsp_error *er
             !cli_credentials_set_password(client->credentials, options->auth.ntlm.password, CRED_SPECIFIED)) {
             goto nomem;
         }
+        /* Setter success alone does not guarantee that Samba copied strings. */
+        if (!cli_credentials_get_username(client->credentials) ||
+            !cli_credentials_get_domain(client->credentials) ||
+            !cli_credentials_get_password(client->credentials)) {
+            goto nomem;
+        }
     }
     if (cli_credentials_is_anonymous(client->credentials)) {
         dnsp_error_set(error, DNSP_ERROR_AUTHENTICATION, 0, 0, "Anonymous credentials are not permitted");

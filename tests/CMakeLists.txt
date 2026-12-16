@@ -14,6 +14,28 @@ foreach(case IN ITEMS missing empty expired future)
     set_tests_properties(dnsp.auth.${case} PROPERTIES LABELS "local;auth" TIMEOUT 20)
 endforeach()
 
+# Exercise client preparation with the real Samba setters, stopping before RPC.
+add_executable(dnsp_test_client client.c
+    "${PROJECT_SOURCE_DIR}/src/dnsp_client.c"
+    "${PROJECT_SOURCE_DIR}/src/dnsp_error.c"
+)
+target_compile_features(dnsp_test_client PRIVATE c_std_11)
+target_include_directories(dnsp_test_client PRIVATE
+    "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src"
+    "${PROJECT_SOURCE_DIR}" "${DNSP_GENERATED_DIR}"
+)
+target_link_libraries(dnsp_test_client PRIVATE PkgConfig::SAMBA PkgConfig::KRB5
+    "${DNSP_SAMBA_ERRORS_LIBRARY}" Threads::Threads)
+target_link_options(dnsp_test_client PRIVATE
+    "LINKER:--wrap=dcerpc_parse_binding"
+    "LINKER:--wrap=cli_credentials_set_username"
+    "LINKER:--wrap=cli_credentials_set_domain")
+add_dependencies(dnsp_test_client generate-ndr)
+foreach(case IN ITEMS ntlm_username ntlm_domain ntlm_valid)
+    add_test(NAME dnsp.client.${case} COMMAND dnsp_test_client ${case})
+    set_tests_properties(dnsp.client.${case} PROPERTIES LABELS "local;unit;auth" TIMEOUT 20)
+endforeach()
+
 # Compile the private mapper directly without exporting internal API symbols.
 add_executable(dnsp_test_error error.c "${PROJECT_SOURCE_DIR}/src/dnsp_error.c")
 target_compile_features(dnsp_test_error PRIVATE c_std_11)
@@ -130,7 +152,7 @@ endforeach()
 # Link-time wrapping needs object-file symbol boundaries. Distribution LTO
 # flags can otherwise discard wrappers before ld rewrites the references.
 # Keep LTO enabled for the shared library and the public consumer tests.
-foreach(target IN ITEMS dnsp_test_internal dnsp_test_rpc)
+foreach(target IN ITEMS dnsp_test_internal dnsp_test_rpc dnsp_test_client)
     target_compile_options(${target} PRIVATE -fno-lto)
     target_link_options(${target} PRIVATE -fno-lto)
 endforeach()
