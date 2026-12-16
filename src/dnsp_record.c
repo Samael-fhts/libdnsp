@@ -165,7 +165,7 @@ dnsp_record_list *dnsp_records_list(dnsp_client *client, const char *zone_name,
     }
 
     if (list->count) {
-        list->items = talloc_zero_array(list, struct dnsp_record, list->count);
+        list->items = talloc_zero_array(list, struct dnsp_record, raw->rec[0].wRecordCount);
         if (!list->items) {
             goto list_nomem;
         }

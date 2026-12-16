@@ -78,7 +78,7 @@ dnsp_node_list *dnsp_nodes_list(dnsp_client *client, const char *zone_name,
 
     list->count = raw->count;
     if (list->count) {
-        list->items = talloc_zero_array(list, dnsp_node_info, list->count);
+        list->items = talloc_zero_array(list, dnsp_node_info, raw->count);
         if (!list->items) {
             goto list_nomem;
         }

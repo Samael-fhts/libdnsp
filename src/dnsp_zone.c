@@ -221,7 +221,7 @@ dnsp_zone_list *dnsp_zones_list(dnsp_client *client, dnsp_error *error)
 
     list->count = raw->dwZoneCount;
     if (list->count) {
-        list->items = talloc_zero_array(list, dnsp_zone_info, list->count);
+        list->items = talloc_zero_array(list, dnsp_zone_info, raw->dwZoneCount);
         if (!list->items) {
             goto list_nomem;
         }

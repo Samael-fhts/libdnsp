@@ -81,7 +81,9 @@ static bool copy_value(TALLOC_CTX *ctx, const dnsp_record_view *src,
             goto invalid;
         }
 
-        parts = talloc_zero_array(ctx, dnsp_txt_string, src->data.txt.count);
+        /* Validation above bounds the count to the protocol's uint8_t range. */
+        uint8_t count = (uint8_t)src->data.txt.count;
+        parts = talloc_zero_array(ctx, dnsp_txt_string, count);
         if (!parts) {
             goto nomem;
         }
@@ -198,7 +200,7 @@ bool dnsp_record_to_rpc(TALLOC_CTX *ctx, const dnsp_record_view *view,
         break;
     case DNSP_TYPE_TXT:
         r->data.txt.count = (uint8_t)view->data.txt.count;
-        r->data.txt.str = talloc_zero_array(ctx, struct DNS_RPC_NAME, view->data.txt.count);
+        r->data.txt.str = talloc_zero_array(ctx, struct DNS_RPC_NAME, r->data.txt.count);
         if (!r->data.txt.str) {
             dnsp_error_set(error, DNSP_ERROR_NO_MEMORY, 0, 0, "Cannot allocate RPC TXT strings");
             return false;
