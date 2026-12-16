@@ -179,7 +179,7 @@ char *dnsp_name_absolute(TALLOC_CTX *ctx, const char *zone, const char *owner,
 
 /* Test a case-insensitive suffix at a label boundary, including the zone apex.
  * Ignore a trailing dot; root contains every name. Inputs must be non-NULL,
- * validated names; this predicate performs no allocation or DNS lookup.
+ * validated names. No DNS lookup; Samba may initialize its shared charset state.
  */
 bool dnsp_name_in_zone(const char *absolute, const char *zone);
 

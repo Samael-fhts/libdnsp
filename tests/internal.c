@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "dnsp_private.h"
 
+#include <charset.h>
+#include <locale.h>
 #include <stdio.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -509,6 +511,36 @@ static void names_owners(void)
     absolute = dnsp_name_absolute(ctx, ".", "www", &error);
     CHECK(absolute && strcmp(absolute, "www.") == 0);
     talloc_free(ctx);
+}
+
+static void names_locales(void)
+{
+    const char *locales[] = {"C", "C.UTF-8", "tr_TR.UTF-8", "tr_TR"};
+
+    for (size_t i = 0; i < ARRAY_SIZE(locales); ++i) {
+        locale_t locale = newlocale(LC_CTYPE_MASK, locales[i], (locale_t)0);
+        if (!locale) {
+            CHECK(i != 0);
+            printf("Optional locale unavailable: %s\n", locales[i]);
+            continue;
+        }
+        locale_t previous = uselocale(locale);
+        CHECK(previous != (locale_t)0);
+        TALLOC_CTX *ctx = talloc_new(NULL);
+        dnsp_error error;
+        CHECK(ctx && dnsp_error_begin(&error));
+
+        char *name = dnsp_name_normalize(ctx, "ABCDEFGHIJKLMNOPQRSTUVWXYZ.INVALID.", &error);
+        CHECK(name && strcmp(name, "abcdefghijklmnopqrstuvwxyz.invalid") == 0);
+        CHECK(dnsp_name_in_zone("HOST.EXAMPLE.INVALID.", "example.invalid"));
+        CHECK(!dnsp_name_in_zone("HOST.NOTEXAMPLE.INVALID.", "example.invalid"));
+        name = dnsp_name_owner(ctx, "example.invalid", "HOST.EXAMPLE.INVALID.", &error);
+        CHECK(name && strcmp(name, "host") == 0);
+
+        talloc_free(ctx);
+        CHECK(uselocale(previous) != (locale_t)0);
+        freelocale(locale);
+    }
 }
 
 static void names_reverse(void)
@@ -1338,6 +1370,7 @@ int main(int argc, char **argv)
     const struct { const char *name; void (*run)(void); } cases[] = {
         {"names_normalization", names_normalization},
         {"names_owners", names_owners},
+        {"names_locales", names_locales},
         {"names_reverse", names_reverse},
         {"conversions_encode", conversions_encode},
         {"conversions_decode", conversions_decode},
@@ -1367,6 +1400,8 @@ int main(int argc, char **argv)
     if (argc == 2) {
         for (size_t i = 0; i < ARRAY_SIZE(cases); ++i) {
             if (strcmp(argv[1], cases[i].name) == 0) {
+                /* Samba's shared charset state is process-owned, not a result. */
+                CHECK(strncasecmp_m("A", "a", 1) == 0);
                 talloc_enable_null_tracking();
                 const size_t blocks = talloc_total_blocks(NULL);
                 cases[i].run();

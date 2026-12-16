@@ -2,10 +2,9 @@
 #include "dnsp_private.h"
 
 #include <arpa/inet.h>
-#include <ctype.h>
+#include <charset.h>
 #include <stdio.h>
 #include <string.h>
-#include <strings.h>
 
 /* DNS names use ASCII presentation (IDNA A-labels when needed). Underscores,
  * wildcards and service labels are accepted, not just host-name characters.
@@ -56,7 +55,7 @@ char *dnsp_name_normalize(TALLOC_CTX *ctx, const char *name, dnsp_error *error)
     out = talloc_strndup(ctx, name, length);
     if (out != NULL) {
         for (size_t i = 0; i < length; ++i) {
-            out[i] = (char)tolower((unsigned char)out[i]);
+            out[i] = (char)tolower_m((unsigned char)out[i]);
         }
     }
 
@@ -104,7 +103,7 @@ bool dnsp_name_in_zone(const char *absolute, const char *zone)
         return true;
     }
 
-    return a >= z && strncasecmp(absolute + a - z, zone, z) == 0 &&
+    return a >= z && strncasecmp_m(absolute + a - z, zone, z) == 0 &&
         (a == z || absolute[a - z - 1] == '.');
 }
 
