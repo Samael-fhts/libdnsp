@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+find_package(Threads REQUIRED)
+
 add_executable(dnsp_test_c local.c)
 target_compile_features(dnsp_test_c PRIVATE c_std_11)
 target_link_libraries(dnsp_test_c PRIVATE dnsp)
@@ -20,8 +22,9 @@ target_include_directories(dnsp_test_error PRIVATE
     "${PROJECT_SOURCE_DIR}/src"
     "${DNSP_GENERATED_DIR}"
 )
-target_link_libraries(dnsp_test_error PRIVATE PkgConfig::SAMBA "${DNSP_SAMBA_ERRORS_LIBRARY}")
-foreach(case IN ITEMS session_expiration rpc_statuses server_statuses compound_states message_bounds)
+target_link_libraries(dnsp_test_error PRIVATE PkgConfig::SAMBA "${DNSP_SAMBA_ERRORS_LIBRARY}" Threads::Threads)
+foreach(case IN ITEMS session_expiration rpc_statuses server_statuses compound_states message_bounds
+        diagnostics diagnostic_threads)
     add_test(NAME dnsp.error.${case} COMMAND dnsp_test_error ${case})
     set_tests_properties(dnsp.error.${case} PROPERTIES LABELS "local;unit" TIMEOUT 20)
 endforeach()

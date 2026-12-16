@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "dnsp_private.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -141,6 +142,54 @@ static void message_bounds(void)
     CHECK(error.native_code == 0 && error.message[0] == '\0');
 }
 
+static void check_diagnostics(void)
+{
+    dnsp_error error;
+
+    CHECK(dnsp_error_begin(&error));
+    CHECK(!dnsp_rpc_status(NT_STATUS_ACCESS_DENIED, WERR_OK, false, &error));
+    CHECK(error.code == DNSP_ERROR_ACCESS_DENIED);
+    CHECK(strcmp(error.message, "RPC: NT_STATUS_ACCESS_DENIED (0xC0000022)") == 0);
+    CHECK(!dnsp_rpc_status(NT_STATUS_ACCESS_DENIED, WERR_OK, true, &error));
+    CHECK(error.code == DNSP_ERROR_OUTCOME_UNKNOWN);
+    CHECK(strcmp(error.message, "RPC: NT_STATUS_ACCESS_DENIED (0xC0000022)") == 0);
+    CHECK(!dnsp_rpc_status(NT_STATUS_OK, WERR_ACCESS_DENIED, true, &error));
+    CHECK(error.code == DNSP_ERROR_ACCESS_DENIED);
+    CHECK(strcmp(error.message, "DNS server: WERR_ACCESS_DENIED (0x00000005)") == 0);
+
+    CHECK(!dnsp_rpc_status(NT_STATUS(0xE1234567), WERR_OK, false, &error));
+    CHECK(error.code == DNSP_ERROR_UNAVAILABLE);
+    CHECK(error.source == DNSP_ERROR_SOURCE_NTSTATUS && error.native_code == 0xE1234567);
+    CHECK(strcmp(error.message, "RPC: NTSTATUS 0xE1234567") == 0);
+    CHECK(!dnsp_rpc_status(NT_STATUS_OK, W_ERROR(0x1234), false, &error));
+    CHECK(error.code == DNSP_ERROR_SERVER);
+    CHECK(error.source == DNSP_ERROR_SOURCE_WERROR && error.native_code == 0x1234);
+    CHECK(strcmp(error.message, "DNS server: WERROR 0x00001234") == 0);
+}
+
+static void *diagnostic_worker(void *unused)
+{
+    (void)unused;
+
+    for (unsigned i = 0; i < 1000; ++i) {
+        check_diagnostics();
+    }
+
+    return NULL;
+}
+
+static void diagnostic_threads(void)
+{
+    pthread_t workers[4];
+
+    for (size_t i = 0; i < sizeof(workers) / sizeof(workers[0]); ++i) {
+        CHECK(pthread_create(&workers[i], NULL, diagnostic_worker, NULL) == 0);
+    }
+    for (size_t i = 0; i < sizeof(workers) / sizeof(workers[0]); ++i) {
+        CHECK(pthread_join(workers[i], NULL) == 0);
+    }
+}
+
 static void session_expiration(void)
 {
     expect_session_expired(false, DNSP_ERROR_SESSION_EXPIRED);
@@ -165,6 +214,8 @@ int main(int argc, char **argv)
         {"server_statuses", server_statuses},
         {"compound_states", compound_states},
         {"message_bounds", message_bounds},
+        {"diagnostics", check_diagnostics},
+        {"diagnostic_threads", diagnostic_threads},
     };
 
     if (argc == 2) {
