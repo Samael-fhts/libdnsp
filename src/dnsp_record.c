@@ -337,6 +337,18 @@ dnsp_record_rename_result dnsp_record_rename(
         goto invalid;
     }
 
+    /* Public calls below parse owner syntax. Do not feed them reduced names
+     * that could themselves end in the zone; use explicit absolute forms.
+     */
+    old_name = dnsp_name_absolute(tmp, zone, old_name, error);
+    if (!old_name) {
+        goto done;
+    }
+    new_name = dnsp_name_absolute(tmp, zone, new_name, error);
+    if (!new_name) {
+        goto done;
+    }
+
     old = dnsp_records_list(client, zone, old_name, request->record->value.type, error);
     if (!old) {
         goto done;
@@ -479,13 +491,13 @@ dnsp_address_ptr_result dnsp_address_ptr_create(
         goto done;
     }
 
-    dnsp_record_add(client, zone, owner, request->address_record, error);
+    dnsp_record_add(client, zone, target, request->address_record, error);
     dnsp_step_capture(&result.address, error);
     if (result.address.state != DNSP_STEP_SUCCEEDED) {
         goto done;
     }
 
-    dnsp_record_add(client, reverse_zone, reverse_owner, ptr, error);
+    dnsp_record_add(client, reverse_zone, reverse_name, ptr, error);
     dnsp_step_capture(&result.ptr, error);
     dnsp_compound_finish(error, &result.address, &result.ptr);
     goto done;

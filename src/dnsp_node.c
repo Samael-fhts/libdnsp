@@ -100,6 +100,11 @@ dnsp_node_list *dnsp_nodes_list(dnsp_client *client, const char *zone_name,
             goto list_nomem;
         }
 
+        /* This name is already zone-relative, not another external input. */
+        name = dnsp_name_absolute(tmp, list->zone_name, name, error);
+        if (!name) {
+            goto fail;
+        }
         dst->name = dnsp_name_owner(list, list->zone_name, name, error);
         if (!dst->name) {
             goto fail;

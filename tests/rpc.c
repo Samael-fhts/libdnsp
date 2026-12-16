@@ -22,6 +22,7 @@
 static bool send_failure, wait_forever, loop_failure, timer_failure;
 static unsigned received, probes;
 static WERROR server_result;
+static const char *expected_owner;
 
 struct reply_state {
     enum DNS_RPC_TYPEID *type;
@@ -132,6 +133,9 @@ struct tevent_req *dcerpc_DnssrvUpdateRecord2_send(TALLOC_CTX *ctx, struct teven
     (void)h;
     CHECK(version == DNS_CLIENT_VERSION_LONGHORN && flags == 0);
     CHECK(server && zone && owner && (add || remove));
+    if (expected_owner) {
+        CHECK(strcmp(owner, expected_owner) == 0);
+    }
     return start(ctx, ev, NULL, NULL);
 }
 
@@ -179,11 +183,15 @@ struct tevent_req *dcerpc_DnssrvEnumRecords2_send(TALLOC_CTX *ctx, struct tevent
     enum dns_record_type record_type, uint32_t select_flags, const char *filter_start,
     const char *filter_stop, uint32_t *length, struct DNS_RPC_RECORDS_ARRAY **out)
 {
-    (void)ctx; (void)ev; (void)h; (void)version; (void)flags; (void)server;
-    (void)zone; (void)owner; (void)start_child; (void)record_type; (void)select_flags;
-    (void)filter_start; (void)filter_stop; (void)length; (void)out;
-    CHECK(false);
-    return NULL;
+    (void)h; (void)start_child; (void)record_type; (void)filter_start; (void)filter_stop;
+    CHECK(expected_owner != NULL);
+    CHECK(version == DNS_CLIENT_VERSION_LONGHORN && flags == 0);
+    CHECK(server && zone && strcmp(owner, expected_owner) == 0);
+    CHECK(select_flags == (DNS_RPC_VIEW_AUTHORITY_DATA | DNS_RPC_VIEW_NO_CHILDREN));
+    *length = 0;
+    *out = talloc_zero(ctx, struct DNS_RPC_RECORDS_ARRAY);
+    CHECK(*out != NULL);
+    return start(ctx, ev, NULL, NULL);
 }
 
 NTSTATUS dcerpc_DnssrvEnumRecords2_recv(struct tevent_req *req, TALLOC_CTX *ctx, WERROR *result)
@@ -207,6 +215,52 @@ void dnsp_zone_free(dnsp_zone *zone)
 
 
 
+static void owner_names(dnsp_client *client)
+{
+    const struct { const char *zone; const char *relative; const char *wire; } cases[] = {
+        {"example.org", "host", "host.example.org."},
+        {"example.org", "host.example.org", "host.example.org.example.org."},
+        {"example.org", "notexample.org", "notexample.org.example.org."},
+        {"example.org", "@", "@"},
+        {".", "host", "host."},
+        {".", "@", "@"},
+    };
+    const size_t blocks = talloc_total_blocks(client);
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        TALLOC_CTX *ctx = talloc_new(client);
+        struct DNS_RPC_RECORDS_ARRAY *raw = NULL;
+        struct DNS_RPC_RECORD_BUF add = {0};
+        dnsp_error error;
+        CHECK(ctx && dnsp_error_begin(&error));
+        expected_owner = cases[i].wire;
+
+        CHECK(dnsp_rpc_enum(client, ctx, cases[i].zone, cases[i].relative,
+                            DNSP_TYPE_ALL, DNS_RPC_VIEW_NO_CHILDREN, &raw, &error));
+        CHECK(error.code == DNSP_OK && raw != NULL);
+        CHECK(dnsp_rpc_update(client, ctx, cases[i].zone, cases[i].relative, &add, NULL, &error));
+        CHECK(error.code == DNSP_OK);
+
+        talloc_free(ctx);
+        CHECK(talloc_total_blocks(client) == blocks);
+    }
+
+    TALLOC_CTX *ctx = talloc_new(client);
+    struct DNS_RPC_RECORDS_ARRAY *raw = NULL;
+    struct DNS_RPC_RECORD_BUF add = {0};
+    dnsp_error error;
+    CHECK(ctx && dnsp_error_begin(&error));
+    expected_owner = NULL; /* Any attempted send must fail this fixture. */
+    unsigned before = received;
+    CHECK(!dnsp_rpc_enum(client, ctx, "example.org", "example.org",
+                         DNSP_TYPE_ALL, DNS_RPC_VIEW_NO_CHILDREN, &raw, &error));
+    CHECK(error.code == DNSP_ERROR_NOT_SUPPORTED && received == before);
+    CHECK(!dnsp_rpc_update(client, ctx, "example.org", "example.org", &add, NULL, &error));
+    CHECK(error.code == DNSP_ERROR_NOT_SUPPORTED && received == before);
+    talloc_free(ctx);
+    CHECK(talloc_total_blocks(client) == blocks);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -215,6 +269,7 @@ int main(int argc, char **argv)
     }
 
     bool write = false;
+    bool check_owners = strcmp(argv[1], "owner_names") == 0;
     dnsp_status expected = DNSP_OK;
     server_result = WERR_OK;
     if (strcmp(argv[1], "read_timeout") == 0 || strcmp(argv[1], "write_timeout") == 0) {
@@ -238,7 +293,7 @@ int main(int argc, char **argv)
         write = true;
         server_result = WERR_DNS_ERROR_NAME_DOES_NOT_EXIST;
         expected = DNSP_ERROR_ZONE_NOT_FOUND;
-    } else if (strcmp(argv[1], "success") != 0) {
+    } else if (!check_owners && strcmp(argv[1], "success") != 0) {
         fprintf(stderr, "Unknown RPC case: %s\n", argv[1]);
         return 2;
     }
@@ -262,7 +317,10 @@ int main(int argc, char **argv)
     size_t baseline = talloc_total_blocks(client);
 
     const unsigned iterations = 20;
-    for (unsigned i = 0; i < iterations; ++i) {
+    if (check_owners) {
+        owner_names(client);
+    }
+    for (unsigned i = 0; !check_owners && i < iterations; ++i) {
         TALLOC_CTX *ctx = talloc_new(client);
         CHECK(ctx != NULL);
         dnsp_error error;
@@ -289,7 +347,9 @@ int main(int argc, char **argv)
         talloc_free(ctx);
         CHECK(talloc_total_blocks(client) == baseline);
     }
-    CHECK(received == ((send_failure || loop_failure) ? 0u : iterations));
+    if (!check_owners) {
+        CHECK(received == ((send_failure || loop_failure) ? 0u : iterations));
+    }
     CHECK(probes == (expected == DNSP_ERROR_ZONE_NOT_FOUND ? iterations : 0u));
     talloc_free(client);
     if (talloc_total_blocks(NULL) != initial_blocks) {

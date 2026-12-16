@@ -85,7 +85,7 @@ foreach(case IN ITEMS names_normalization names_owners names_locales names_rever
         zone_delete_types zone_properties zone_empty_properties zone_address_families
         zone_property_policies zone_malformed_properties zone_allocation_failures
         record_metadata record_metadata_failures record_metadata_writes
-        unsupported_writes compound_stop compound_partial)
+        unsupported_writes compound_stop compound_partial compound_owner_names node_owner_names)
     add_test(NAME dnsp.internal.${case} COMMAND dnsp_test_internal ${case})
     set_tests_properties(dnsp.internal.${case} PROPERTIES LABELS "local;unit" TIMEOUT 20)
 endforeach()
@@ -143,6 +143,7 @@ add_executable(dnsp_tevent_baseline tevent_baseline.c)
 target_link_libraries(dnsp_tevent_baseline PRIVATE PkgConfig::SAMBA)
 
 add_executable(dnsp_test_rpc rpc.c
+    "${PROJECT_SOURCE_DIR}/src/dnsp_name.c"
     "${PROJECT_SOURCE_DIR}/src/dnsp_rpc.c"
     "${PROJECT_SOURCE_DIR}/src/dnsp_error.c"
 )
@@ -170,7 +171,7 @@ foreach(target IN ITEMS dnsp_test_internal dnsp_test_rpc dnsp_test_client)
 endforeach()
 
 foreach(case IN ITEMS success read_timeout write_timeout send_failure loop_failure
-        timer_failure server_denial missing_zone)
+        timer_failure server_denial missing_zone owner_names)
     add_test(NAME dnsp.rpc.${case} COMMAND dnsp_test_rpc ${case})
     set_tests_properties(dnsp.rpc.${case} PROPERTIES LABELS "local;unit;rpc" TIMEOUT 20)
 endforeach()

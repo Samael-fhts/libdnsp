@@ -51,6 +51,12 @@
  * rejected; a name without a final dot that does not already end in the zone
  * is treated as relative. Use the final dot to make absolute intent explicit.
  * The root name "." is not an alias for the apex of an ordinary zone.
+ * Absolute names may contain repeated occurrences of the zone suffix; only the
+ * final containing-zone suffix is removed. Internal forwarding preserves that
+ * owner rather than interpreting the reduced relative name as another FQDN.
+ * One Samba RPC limitation remains: a relative owner exactly equal to the
+ * entire zone name is aliased with the zone apex by the server. Operations on
+ * that owner return NOT_SUPPORTED rather than reading or changing another node.
  * Returned node names are relative to the zone, not to the enumerated parent.
  *
  * Names stored in RR data (CNAME/PTR/NS targets, MX exchange, SRV target and

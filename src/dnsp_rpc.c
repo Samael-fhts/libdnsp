@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "dnsp_private.h"
 
+#include <string.h>
 #include <tevent.h>
 
 typedef NTSTATUS (*dnsp_rpc_recv)(struct tevent_req *, TALLOC_CTX *, WERROR *);
@@ -89,14 +90,37 @@ static bool classify_missing_zone(dnsp_client *client, const char *zone,
     return ok;
 }
 
+static const char *wire_owner(TALLOC_CTX *ctx, const char *zone, const char *owner, dnsp_error *error)
+{
+    if (strcmp(owner, "@") == 0) {
+        return owner;
+    }
+    if (strcmp(zone, ".") != 0 && strcmp(owner, zone) == 0) {
+        /* Samba's enumeration path treats this relative name as the zone apex
+         * even after splitting a full wire name. Never substitute another node.
+         */
+        dnsp_error_set(error, DNSP_ERROR_NOT_SUPPORTED, 0, 0,
+                       "Samba DNS RPC aliases this owner with the zone apex");
+        return NULL;
+    }
+
+    /* Samba also strips a zone suffix. A full name makes that step unambiguous. */
+    return dnsp_name_absolute(ctx, zone, owner, error);
+}
+
 bool dnsp_rpc_enum(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
                    const char *owner, dnsp_record_type type, uint32_t flags,
                    struct DNS_RPC_RECORDS_ARRAY **out, dnsp_error *error)
 {
     uint32_t length = 0;
+    const char *name = wire_owner(ctx, zone, owner, error);
+    if (!name) {
+        return false;
+    }
+
     struct tevent_req *req = dcerpc_DnssrvEnumRecords2_send(ctx, client->event_ctx,
         client->pipe->binding_handle, DNS_CLIENT_VERSION_LONGHORN, 0,
-        client->server, zone, owner, NULL,
+        client->server, zone, name, NULL,
         type == DNSP_TYPE_ALL ? DNS_TYPE_ALL : (enum dns_record_type)type,
         DNS_RPC_VIEW_AUTHORITY_DATA | flags, NULL, NULL, &length, out);
     bool ok = finish(client, ctx, req, dcerpc_DnssrvEnumRecords2_recv, false, error);
@@ -108,9 +132,14 @@ bool dnsp_rpc_update(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
                      const char *owner, struct DNS_RPC_RECORD_BUF *add,
                      struct DNS_RPC_RECORD_BUF *remove, dnsp_error *error)
 {
+    const char *name = wire_owner(ctx, zone, owner, error);
+    if (!name) {
+        return false;
+    }
+
     struct tevent_req *req = dcerpc_DnssrvUpdateRecord2_send(ctx, client->event_ctx,
         client->pipe->binding_handle, DNS_CLIENT_VERSION_LONGHORN, 0,
-        client->server, zone, owner, add, remove);
+        client->server, zone, name, add, remove);
     bool ok = finish(client, ctx, req, dcerpc_DnssrvUpdateRecord2_recv, true, error);
 
     return classify_missing_zone(client, zone, ok, error);

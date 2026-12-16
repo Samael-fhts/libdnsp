@@ -220,6 +220,59 @@ static void check_record_type(dnsp_client *client, const std::string &zone,
 
 
 
+static void check_owner_names(dnsp_client *client, const std::string &zone,
+                              const std::string &reverse_zone, const std::string &ip)
+{
+    dnsp_error error{};
+    const auto relative_parent = "branch." + zone;
+    const auto owner = "owner." + relative_parent;
+    const auto absolute = owner + "." + zone + ".";
+    const auto moved_owner = "moved." + relative_parent;
+    const auto moved_absolute = moved_owner + "." + zone + ".";
+    dnsp_record_view a{};
+    a.type = DNSP_TYPE_A;
+    a.data.a.address = ip.c_str();
+    auto address = make(a);
+
+    dnsp_address_ptr_request pair{zone.c_str(), absolute.c_str(), address.get(), reverse_zone.c_str()};
+    const auto paired = dnsp_address_ptr_create(client, &pair, &error);
+    check(error, "repeated-owner A/PTR create");
+    require(paired.address.state == DNSP_STEP_SUCCEEDED && paired.ptr.state == DNSP_STEP_SUCCEEDED,
+            "Repeated-owner A/PTR steps mismatch");
+    require(dnsp_record_list_count(read(client, zone, absolute.c_str(), DNSP_TYPE_A).get()) == 1,
+            "Repeated owner address missing");
+    auto ptr = read(client, reverse_zone, "44", DNSP_TYPE_PTR);
+    require(dnsp_record_list_count(ptr.get()) == 1, "Repeated-owner PTR missing");
+    const auto *ptr_record = dnsp_record_list_get(ptr.get(), 0, &error);
+    check(error, "repeated-owner PTR index");
+    dnsp_record_view ptr_value{};
+    dnsp_record_get(ptr_record, &ptr_value, &error);
+    check(error, "repeated-owner PTR value");
+    require(std::strcmp(ptr_value.data.ptr.target, absolute.c_str()) == 0, "PTR target names a different owner");
+
+    dnsp_record_rename_request rename{zone.c_str(), absolute.c_str(), moved_absolute.c_str(), address.get()};
+    const auto renamed = dnsp_record_rename(client, &rename, &error);
+    check(error, "repeated-owner rename");
+    require(renamed.add_new.state == DNSP_STEP_SUCCEEDED && renamed.delete_old.state == DNSP_STEP_SUCCEEDED,
+            "Repeated-owner rename steps mismatch");
+    require(dnsp_record_list_count(read(client, zone, moved_absolute.c_str(), DNSP_TYPE_A).get()) == 1,
+            "Renamed repeated owner missing");
+
+    const auto parent = relative_parent + "." + zone + ".";
+    Nodes children(dnsp_nodes_list(client, zone.c_str(), parent.c_str(), &error), &dnsp_node_list_free);
+    check(error, "repeated-owner children");
+    bool found = false;
+    for (size_t i = 0; i < dnsp_node_list_count(children.get()); ++i) {
+        const auto node = dnsp_node_list_get(children.get(), i, &error);
+        check(error, "repeated-owner child");
+        found = found || std::strcmp(node.name, moved_owner.c_str()) == 0;
+    }
+    require(found, "Enumeration shortened a zone-relative owner");
+    dnsp_record_delete(client, zone.c_str(), moved_absolute.c_str(), address.get(), &error);
+    check(error, "repeated-owner delete");
+    std::cout << "Repeated owner names, rename, navigation and matching PTR target OK" << std::endl;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 3 || argc > 5 || (argc >= 4 && std::strcmp(argv[3], "--write") != 0)) {
@@ -486,6 +539,9 @@ int main(int argc, char **argv)
         require(dnsp_record_list_count(read(client.get(), forward_name, "partial").get()) == 1,
                 "Partial operation rolled back address");
         std::cout << "Automatic reverse-zone selection and PTR creation OK" << std::endl;
+
+        check_owner_names(client.get(), forward_name, reverse_name,
+                          "198.18." + std::to_string(octet) + ".44");
 
         char ip6[80];
         std::snprintf(ip6, sizeof(ip6), "2001:db8:%x:%x::42", unsigned(getpid()) & 0xffff,

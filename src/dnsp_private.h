@@ -257,6 +257,7 @@ bool dnsp_rpc_operation(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
 /* Enumerate records/nodes using an RR filter and additional view flags.
  * Return the raw response through out; refine a missing-owner error to a
  * missing-zone error if a follow-up zone query confirms that distinction.
+ * zone/owner must already be normalized; expand non-apex owners for the wire.
  */
 bool dnsp_rpc_enum(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
                    const char *owner, dnsp_record_type type, uint32_t flags,

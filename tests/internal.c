@@ -85,6 +85,10 @@ static struct {
     enum zone_address_slot address_list;
     enum mock_address_kind address_kind;
     bool check_metadata_writes;
+    const char *expected_enum_owner;
+    const char *expected_add_owner;
+    const char *expected_delete_owner;
+    const char *expected_ptr_target;
 } mock;
 
 /* Fail one allocation boundary at a time in the directly compiled code.
@@ -177,6 +181,9 @@ bool dnsp_rpc_enum(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
         mock.own_reply : mock.reply;
     CHECK(dnsp_error_begin(error));
     *out = NULL;
+    if (mock.expected_enum_owner) {
+        CHECK(strcmp(owner, mock.expected_enum_owner) == 0);
+    }
     if (++mock.enum_calls == mock.fail_enum) {
         dnsp_error_set(error, DNSP_ERROR_ACCESS_DENIED, 0, 0, "Injected enumeration denial");
         return false;
@@ -430,6 +437,12 @@ bool dnsp_rpc_update(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
     CHECK(zone && owner && (add || remove));
     CHECK(dnsp_error_begin(error));
     ++mock.updates;
+    if (add && add->rec.wType != DNS_TYPE_PTR && mock.expected_add_owner) {
+        CHECK(strcmp(owner, mock.expected_add_owner) == 0);
+    }
+    if (remove && mock.expected_delete_owner) {
+        CHECK(strcmp(owner, mock.expected_delete_owner) == 0);
+    }
     if (mock.check_metadata_writes) {
         const struct DNS_RPC_RECORD_BUF *buffers[] = {add, remove};
         for (size_t i = 0; i < ARRAY_SIZE(buffers); ++i) {
@@ -442,7 +455,8 @@ bool dnsp_rpc_update(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
     if (add && add->rec.wType == DNS_TYPE_PTR) {
         CHECK(strcmp(zone, "2.0.192.in-addr.arpa") == 0);
         CHECK(strcmp(owner, "10") == 0);
-        CHECK(strcmp(add->rec.data.ptr.str, "host.example.org.") == 0);
+        CHECK(strcmp(add->rec.data.ptr.str, mock.expected_ptr_target ?
+                     mock.expected_ptr_target : "host.example.org.") == 0);
     }
     if (mock.updates == mock.fail_update || mock.updates == mock.unknown_update) {
         dnsp_error_set(error,
@@ -505,6 +519,7 @@ static void names_owners(void)
         {"example.org", "WWW.Example.Org.", "www"},
         {"example.org", "branch.leaf", "branch.leaf"},
         {"example.org", "notexample.org", "notexample.org"},
+        {"example.org", "host.example.org.example.org.", "host.example.org"},
         {".", "WWW.Example.Org.", "www.example.org"},
         {".", ".", "@"},
     };
@@ -1336,6 +1351,51 @@ static void unsupported_writes(void)
     talloc_free(client);
 }
 
+static void compound_owner_names(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_record *record = address_record();
+    dnsp_error error;
+    dnsp_record_rename_request rename = {"example.org", "old.example.org.example.org.",
+        "new.example.org.example.org.", record};
+    mock.expected_enum_owner = "old.example.org";
+    mock.expected_add_owner = "new.example.org";
+    mock.expected_delete_owner = "old.example.org";
+
+    dnsp_record_rename_result renamed = dnsp_record_rename(client, &rename, &error);
+    CHECK(error.code == DNSP_OK);
+    CHECK(renamed.add_new.state == DNSP_STEP_SUCCEEDED && renamed.delete_old.state == DNSP_STEP_SUCCEEDED);
+    CHECK(mock.updates == 2);
+
+    mock.expected_enum_owner = NULL;
+    mock.expected_add_owner = "host.example.org";
+    mock.expected_ptr_target = "host.example.org.example.org.";
+    mock.updates = 0;
+    dnsp_address_ptr_request request = {"example.org", "host.example.org.example.org.", record, NULL};
+    dnsp_address_ptr_result pair = dnsp_address_ptr_create(client, &request, &error);
+    CHECK(error.code == DNSP_OK);
+    CHECK(pair.address.state == DNSP_STEP_SUCCEEDED && pair.ptr.state == DNSP_STEP_SUCCEEDED);
+    CHECK(mock.updates == 2);
+
+    dnsp_record_free(record);
+    talloc_free(client);
+}
+
+static void node_owner_names(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_error error;
+    mock.expected_enum_owner = "branch.example.org";
+
+    dnsp_node_list *nodes = dnsp_nodes_list(client, "example.org", "branch.example.org.example.org.", &error);
+    CHECK(nodes && error.code == DNSP_OK);
+    dnsp_node_info child = dnsp_node_list_get(nodes, 0, &error);
+    CHECK(error.code == DNSP_OK && strcmp(child.name, "child.branch.example.org") == 0);
+
+    dnsp_node_list_free(nodes);
+    talloc_free(client);
+}
+
 static void compound_stop(void)
 {
     dnsp_client *client = client_new();
@@ -1453,6 +1513,8 @@ int main(int argc, char **argv)
         {"record_metadata_writes", record_metadata_writes},
         {"unsupported_writes", unsupported_writes},
         {"compound_stop", compound_stop},
+        {"compound_owner_names", compound_owner_names},
+        {"node_owner_names", node_owner_names},
         {"compound_partial", compound_partial},
     };
 
