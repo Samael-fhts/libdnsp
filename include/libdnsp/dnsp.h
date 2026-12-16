@@ -150,6 +150,9 @@ const char *dnsp_status_name(dnsp_status status);
  * encryption). It never falls back from Kerberos to NTLM or accepts anonymous
  * authentication. The caller must obtain Kerberos credentials beforehand;
  * a missing, empty, not-yet-valid or expired cache is rejected.
+ * Samba configuration is loaded into a client-owned context without replacing
+ * the process-global loadparm context. A missing optional smb.conf uses defaults;
+ * an unreadable or malformed existing file is reported as an error.
  *
  * @par Errors
  * DNSP_ERROR_INVALID_ARGUMENT for invalid options;

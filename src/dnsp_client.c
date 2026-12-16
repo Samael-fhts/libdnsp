@@ -2,19 +2,62 @@
 #include "dnsp_private.h"
 
 #include <credentials.h>
+#include <errno.h>
 #include <krb5.h>
 #include <param.h>
 #include <pthread.h>
 #include <samba/composite.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <tevent.h>
 
 static pthread_once_t init_once = PTHREAD_ONCE_INIT;
 static NTSTATUS init_status;
 
+/* Exported by the supported Samba SDKs, but not declared by every param.h.
+ * Configuration verifies the symbol before building this implementation.
+ */
+extern bool lpcfg_load_no_global(struct loadparm_context *, const char *);
+
 static void initialize_rpc(void)
 {
     init_status = dcerpc_init();
+}
+
+static bool load_configuration(struct loadparm_context *ctx, dnsp_error *error)
+{
+    const char *path = lp_default_path();
+    struct stat status;
+
+    if (!path || !*path) {
+        dnsp_error_set(error, DNSP_ERROR_INVALID_ARGUMENT, 0, 0, "Empty Samba configuration path");
+        return false;
+    }
+    if (stat(path, &status) != 0) {
+        int code = errno;
+        if (code == ENOENT) {
+            /* Load an empty configuration without publishing a global context.
+             * This preserves Samba's optional-default-file behavior.
+             */
+            path = "/dev/null";
+        } else {
+            dnsp_status category = code == ENOMEM ? DNSP_ERROR_NO_MEMORY :
+                (code == EACCES || code == EPERM) ? DNSP_ERROR_ACCESS_DENIED : DNSP_ERROR_UNAVAILABLE;
+            dnsp_error_set(error, category, 0, 0, "Cannot inspect Samba configuration (errno %d)", code);
+            return false;
+        }
+    }
+
+    errno = 0;
+    if (!lpcfg_load_no_global(ctx, path)) {
+        int code = errno;
+        dnsp_status category = code == ENOMEM ? DNSP_ERROR_NO_MEMORY :
+            (code == EACCES || code == EPERM) ? DNSP_ERROR_ACCESS_DENIED : DNSP_ERROR_INVALID_ARGUMENT;
+        dnsp_error_set(error, category, 0, 0, "Cannot load Samba configuration (errno %d)", code);
+        return false;
+    }
+
+    return true;
 }
 
 static bool validate_ccache(const char *name, dnsp_error *error)
@@ -171,8 +214,9 @@ dnsp_client *dnsp_client_open(const dnsp_client_options *options, dnsp_error *er
         goto nomem;
     }
 
-    /* Missing optional smb.conf does not prevent using loadparm defaults. */
-    lpcfg_load_default(client->loadparm);
+    if (!load_configuration(client->loadparm, error)) {
+        goto fail;
+    }
     if (!cli_credentials_set_conf(client->credentials, client->loadparm)) {
         goto nomem;
     }

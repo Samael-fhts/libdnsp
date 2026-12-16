@@ -31,7 +31,7 @@ target_link_options(dnsp_test_client PRIVATE
     "LINKER:--wrap=cli_credentials_set_username"
     "LINKER:--wrap=cli_credentials_set_domain")
 add_dependencies(dnsp_test_client generate-ndr)
-foreach(case IN ITEMS ntlm_username ntlm_domain ntlm_valid)
+foreach(case IN ITEMS ntlm_username ntlm_domain ntlm_valid config_isolation config_missing config_invalid)
     add_test(NAME dnsp.client.${case} COMMAND dnsp_test_client ${case})
     set_tests_properties(dnsp.client.${case} PROPERTIES LABELS "local;unit;auth" TIMEOUT 20)
 endforeach()

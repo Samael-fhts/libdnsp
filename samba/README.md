@@ -96,6 +96,12 @@ libdnsp does not link directly to `libndr-samba-private-samba.so`; the remaining
 DNSP helpers come from the public `ndr_nbt` library. Public Samba libraries can
 still pull in private libraries as transitive dependencies.
 
+Client configuration uses `lpcfg_load_no_global` to avoid publishing the client's
+loadparm context as process-global state. Some SDKs export this function without
+declaring it in the installed `param.h`; libdnsp keeps its declaration private
+and verifies linkage during configuration. A missing symbol is a configuration
+error, not a reason to fall back to the global loader.
+
 ## Source references and checksums
 
 Paths below are relative to this directory. Each IDL snapshot contains four

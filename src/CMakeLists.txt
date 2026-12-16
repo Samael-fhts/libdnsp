@@ -6,6 +6,23 @@ find_library(DNSP_SAMBA_ERRORS_LIBRARY NAMES samba-errors
 find_package(Threads REQUIRED)
 pkg_check_modules(KRB5 REQUIRED IMPORTED_TARGET GLOBAL krb5)
 
+# Samba exports this loader but some SDKs omit its declaration from param.h.
+# Refuse an unavailable implementation instead of publishing global settings.
+include(CheckCSourceCompiles)
+include(CMakePushCheckState)
+cmake_push_check_state(RESET)
+set(CMAKE_REQUIRED_LIBRARIES PkgConfig::SAMBA)
+check_c_source_compiles("
+#include <stdbool.h>
+#include <param.h>
+extern bool lpcfg_load_no_global(struct loadparm_context *, const char *);
+int main(void) { return lpcfg_load_no_global(0, \"\"); }
+" DNSP_HAVE_LOAD_NO_GLOBAL)
+cmake_pop_check_state()
+if(NOT DNSP_HAVE_LOAD_NO_GLOBAL)
+    message(FATAL_ERROR "The Samba SDK must provide lpcfg_load_no_global for isolated client configuration")
+endif()
+
 add_library(dnsp SHARED
     "${PROJECT_SOURCE_DIR}/include/libdnsp/dnsp.h"
     "${PROJECT_SOURCE_DIR}/include/libdnsp/error.h"
