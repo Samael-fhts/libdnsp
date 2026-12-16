@@ -3,6 +3,36 @@
 
 #include <string.h>
 
+static bool own_record_count(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
+                             const char *owner, uint32_t *count, dnsp_error *error)
+{
+    TALLOC_CTX *tmp = talloc_new(ctx);
+    struct DNS_RPC_RECORDS_ARRAY *raw = NULL;
+    bool ok = false;
+
+    if (!tmp) {
+        dnsp_error_set(error, DNSP_ERROR_NO_MEMORY, 0, 0, "Cannot allocate node-count context");
+        return false;
+    }
+
+    if (!dnsp_rpc_enum(client, tmp, zone, owner, DNSP_TYPE_ALL, DNS_RPC_VIEW_NO_CHILDREN, &raw, error)) {
+        goto done;
+    }
+    if (!raw || raw->count > 1 || (raw->count && !raw->rec) ||
+        (raw->count && raw->rec[0].wRecordCount && !raw->rec[0].records)) {
+        dnsp_error_set(error, DNSP_ERROR_INVALID_RESPONSE, 0, 0, "Invalid node-count RPC response");
+        goto done;
+    }
+
+    /* NDR has decoded the array. Counting does not require public RR conversion. */
+    *count = raw->count ? raw->rec[0].wRecordCount : 0;
+    ok = true;
+
+done:
+    talloc_free(tmp);
+    return ok;
+}
+
 dnsp_node_list *dnsp_nodes_list(dnsp_client *client, const char *zone_name,
                                 const char *parent_name, dnsp_error *error)
 {
@@ -82,14 +112,9 @@ dnsp_node_list *dnsp_nodes_list(dnsp_client *client, const char *zone_name,
          * Query that child's own RRs before reporting its record count.
          */
         if (dst->child_count != 0) {
-            dnsp_record_list *own = dnsp_records_list(client, list->zone_name, dst->name, DNSP_TYPE_ALL, error);
-
-            if (!own) {
+            if (!own_record_count(client, tmp, list->zone_name, dst->name, &dst->record_count, error)) {
                 goto fail;
             }
-
-            dst->record_count = (uint32_t)own->count;
-            dnsp_record_list_free(own);
         }
     }
 

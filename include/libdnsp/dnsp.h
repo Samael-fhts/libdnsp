@@ -413,6 +413,8 @@ void dnsp_zone_delete(dnsp_client *client,
  * record_count and child_count describe each returned child's own records and
  * immediate children. Additional reads may be needed to obtain record counts,
  * so this is not an atomic tree snapshot. Counts cover authoritative data only.
+ * Counting does not convert RR payloads to public record values; an NDR/RPC
+ * decoding failure can still fail enumeration before counts are available.
  * Call again for individual children to traverse deeper levels. To read a
  * node's own records, use dnsp_records_list(), not this function.
  * @see dnsp_node_list_count, dnsp_node_list_get

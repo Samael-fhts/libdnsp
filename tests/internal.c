@@ -24,6 +24,7 @@ enum mock_reply_kind {
     REPLY_MISSING_NODES,
     REPLY_MISSING_RECORDS,
     REPLY_INVALID_TXT,
+    REPLY_UNSUPPORTED_RECORD,
     REPLY_MULTIPLE_NODES,
     REPLY_MISSING_ZONE_NAME,
     REPLY_MISSING_ZONES,
@@ -65,6 +66,8 @@ static struct {
     unsigned unknown_update;
     unsigned fail_operation;
     enum mock_reply_kind reply;
+    bool override_own_reply;
+    enum mock_reply_kind own_reply;
     unsigned enum_calls;
     unsigned fail_enum;
     bool children;
@@ -170,24 +173,26 @@ bool dnsp_rpc_enum(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
     (void)zone;
     (void)owner;
     (void)type;
+    const enum mock_reply_kind reply = mock.override_own_reply && (flags & DNS_RPC_VIEW_NO_CHILDREN) ?
+        mock.own_reply : mock.reply;
     CHECK(dnsp_error_begin(error));
     *out = NULL;
     if (++mock.enum_calls == mock.fail_enum) {
         dnsp_error_set(error, DNSP_ERROR_ACCESS_DENIED, 0, 0, "Injected enumeration denial");
         return false;
     }
-    if (mock.reply == REPLY_NULL_RECORDS) {
+    if (reply == REPLY_NULL_RECORDS) {
         return true;
     }
 
     struct DNS_RPC_RECORDS_ARRAY *raw = talloc_zero(ctx, struct DNS_RPC_RECORDS_ARRAY);
     CHECK(raw != NULL);
     *out = raw;
-    if (mock.reply == REPLY_EMPTY) {
+    if (reply == REPLY_EMPTY) {
         return true;
     }
-    raw->count = mock.reply == REPLY_MULTIPLE_NODES ? 2 : 1;
-    if (mock.reply == REPLY_MISSING_NODES) {
+    raw->count = reply == REPLY_MULTIPLE_NODES ? 2 : 1;
+    if (reply == REPLY_MISSING_NODES) {
         return true;
     }
     raw->rec = talloc_zero_array(raw, struct DNS_RPC_RECORDS, raw->count);
@@ -200,7 +205,7 @@ bool dnsp_rpc_enum(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
         raw->rec[0].wRecordCount = mock.children && (flags & DNS_RPC_VIEW_ONLY_CHILDREN) ? 0 : mock.record_count;
         raw->rec[0].dwChildCount = flags & DNS_RPC_VIEW_ONLY_CHILDREN ? mock.child_count : 0;
     }
-    if (mock.reply == REPLY_MISSING_RECORDS) {
+    if (reply == REPLY_MISSING_RECORDS) {
         return true;
     }
     if (raw->rec[0].wRecordCount != 0) {
@@ -210,13 +215,19 @@ bool dnsp_rpc_enum(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
     for (size_t i = 0; i < raw->rec[0].wRecordCount; ++i) {
         struct DNS_RPC_RECORD *record = &raw->rec[0].records[i];
 
-        record->wType = mock.reply == REPLY_INVALID_TXT ? DNS_TYPE_TXT : DNS_TYPE_A;
         record->dwTtlSeconds = 300;
         record->dwFlags = DNS_RANK_ZONE;
         record->dwTimeStamp = 1234567;
-        if (mock.reply == REPLY_INVALID_TXT) {
+        if (reply == REPLY_INVALID_TXT) {
+            record->wType = DNS_TYPE_TXT;
             record->data.txt.count = 1;
+        } else if (reply == REPLY_UNSUPPORTED_RECORD) {
+            record->wType = DNS_TYPE_DNAME;
+            record->data.name.str = talloc_strdup(raw, "target.example.org.");
+            CHECK(record->data.name.str != NULL);
+            record->data.name.len = strlen(record->data.name.str);
         } else {
+            record->wType = DNS_TYPE_A;
             record->data.ipv4 = talloc_strdup(raw, "192.0.2.10");
             CHECK(record->data.ipv4 != NULL);
         }
@@ -1215,6 +1226,52 @@ static void node_count_failure(void)
     talloc_free(client);
 }
 
+static void node_count_types(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_error error;
+    mock.children = true;
+    mock.override_own_reply = true;
+    mock.own_reply = REPLY_UNSUPPORTED_RECORD;
+
+    dnsp_node_list *nodes = dnsp_nodes_list(client, "example.org", "@", &error);
+    CHECK(nodes && error.code == DNSP_OK && mock.enum_calls == 2);
+    dnsp_node_info child = dnsp_node_list_get(nodes, 0, &error);
+    CHECK(error.code == DNSP_OK && child.record_count == 1 && child.child_count == 1);
+    dnsp_node_list_free(nodes);
+
+    CHECK(dnsp_records_list(client, "example.org", "child", DNSP_TYPE_ALL, &error) == NULL);
+    CHECK(error.code == DNSP_ERROR_NOT_SUPPORTED);
+    talloc_free(client);
+}
+
+static void node_count_replies(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_error error;
+    const enum mock_reply_kind malformed[] = {REPLY_NULL_RECORDS, REPLY_MISSING_NODES,
+        REPLY_MISSING_RECORDS, REPLY_MULTIPLE_NODES};
+    const size_t blocks = talloc_total_blocks(NULL);
+    mock.children = true;
+    mock.override_own_reply = true;
+
+    for (size_t i = 0; i < ARRAY_SIZE(malformed); ++i) {
+        mock.own_reply = malformed[i];
+        CHECK(dnsp_nodes_list(client, "example.org", "@", &error) == NULL);
+        CHECK(error.code == DNSP_ERROR_INVALID_RESPONSE);
+        CHECK(talloc_total_blocks(NULL) == blocks);
+    }
+
+    mock.own_reply = REPLY_EMPTY;
+    dnsp_node_list *nodes = dnsp_nodes_list(client, "example.org", "@", &error);
+    CHECK(nodes && error.code == DNSP_OK);
+    dnsp_node_info child = dnsp_node_list_get(nodes, 0, &error);
+    CHECK(error.code == DNSP_OK && child.record_count == 0 && child.child_count == 1);
+    dnsp_node_list_free(nodes);
+    CHECK(talloc_total_blocks(NULL) == blocks);
+    talloc_free(client);
+}
+
 static void zone_delete_types(void)
 {
     dnsp_client *client = client_new();
@@ -1382,6 +1439,8 @@ int main(int argc, char **argv)
         {"empty_results", empty_results},
         {"node_counts", node_counts},
         {"node_count_failure", node_count_failure},
+        {"node_count_types", node_count_types},
+        {"node_count_replies", node_count_replies},
         {"zone_delete_types", zone_delete_types},
         {"zone_properties", zone_properties},
         {"zone_empty_properties", zone_empty_properties},
