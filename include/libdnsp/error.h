@@ -38,7 +38,7 @@ enum {
     DNSP_ERROR_SERVER = 15,             /**< The server returned an otherwise unclassified operation error. */
     DNSP_ERROR_PARTIAL_SUCCESS = 16,    /**< A compound operation partly succeeded; inspect its step reports. */
     DNSP_ERROR_OUTCOME_UNKNOWN = 17,    /**< A write may have reached the server; read back state before retrying. */
-    DNSP_ERROR_INTERNAL = 18,           /**< A local RPC/event-loop or other internal operation failed. */
+    DNSP_ERROR_INTERNAL = 18,           /**< Reserved; not emitted by this library version. */
     /** Session expired; credentials may still be valid for reauthentication. */
     DNSP_ERROR_SESSION_EXPIRED = 19
 };
@@ -51,7 +51,7 @@ enum {
     DNSP_ERROR_SOURCE_NONE = 0,     /**< No underlying native error; native_code is zero. */
     DNSP_ERROR_SOURCE_NTSTATUS = 1, /**< Samba RPC/transport NTSTATUS value. */
     DNSP_ERROR_SOURCE_WERROR = 2,   /**< DNS server operation WERROR value. */
-    DNSP_ERROR_SOURCE_SYSTEM = 3,   /**< System errno value. */
+    DNSP_ERROR_SOURCE_SYSTEM = 3,   /**< Reserved for errno; not emitted by this library version. */
     DNSP_ERROR_SOURCE_KRB5 = 4      /**< Kerberos error-code bit pattern; see native_code. */
 };
 
@@ -69,7 +69,7 @@ typedef struct dnsp_error {
     dnsp_error_source source;
     /** Underlying error value, or zero when no native error is available.
      * NONE: library validation/no native code; NTSTATUS: Samba/RPC status;
-     * WERROR: DNS operation status; SYSTEM: an actual errno value;
+     * WERROR: DNS operation status; SYSTEM: reserved for an errno value;
      * KRB5: a Kerberos error (signed 32-bit code stored as its uint32_t bits).
      * native_code is the original code in that source's numbering system,
      * for diagnostics only, not a replacement for the library's code field.
