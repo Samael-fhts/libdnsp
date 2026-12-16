@@ -3,6 +3,7 @@
 
 #include <credentials.h>
 #include <errno.h>
+#include <inttypes.h>
 #include <krb5.h>
 #include <param.h>
 #include <pthread.h>
@@ -60,6 +61,32 @@ static bool load_configuration(struct loadparm_context *ctx, dnsp_error *error)
     return true;
 }
 
+static bool kerberos_status(krb5_error_code code, const char *operation, dnsp_error *error)
+{
+    dnsp_status category = DNSP_ERROR_AUTHENTICATION;
+
+    if (code == 0) {
+        return true;
+    }
+    if (code == ENOMEM || code == KRB5_CC_NOMEM) {
+        category = DNSP_ERROR_NO_MEMORY;
+    } else if (code == EACCES || code == EPERM || code == KRB5_FCC_PERM || code == KRB5_CC_READONLY) {
+        category = DNSP_ERROR_ACCESS_DENIED;
+    } else if (code == KRB5KRB_AP_ERR_TKT_EXPIRED) {
+        category = DNSP_ERROR_CREDENTIALS_EXPIRED;
+    } else if (code == KRB5_CC_UNKNOWN_TYPE || code == KRB5_CC_NOSUPP) {
+        category = DNSP_ERROR_NOT_SUPPORTED;
+    } else if (code == KRB5_CONFIG_BADFORMAT || code == KRB5_CC_BADNAME) {
+        category = DNSP_ERROR_INVALID_ARGUMENT;
+    } else if (code == EIO || code == KRB5_CC_IO || code == KRB5_CONFIG_CANTOPEN || code == KRB5_FCC_INTERNAL) {
+        category = DNSP_ERROR_UNAVAILABLE;
+    }
+
+    dnsp_error_set(error, category, DNSP_ERROR_SOURCE_KRB5, (uint32_t)code,
+                   "%s (Kerberos code %" PRId32 ")", operation, (int32_t)code);
+    return false;
+}
+
 static bool validate_ccache(const char *name, dnsp_error *error)
 {
     krb5_context ctx = NULL;
@@ -69,6 +96,7 @@ static bool validate_ccache(const char *name, dnsp_error *error)
     krb5_creds ticket;
     krb5_timestamp now;
     krb5_error_code code;
+    const char *operation = "Cannot initialize Kerberos context";
     bool valid = false, expired = false;
 
     /* Resolving a name alone does not validate a cache. In particular Samba
@@ -80,26 +108,31 @@ static bool validate_ccache(const char *name, dnsp_error *error)
         goto done;
     }
 
+    operation = "Cannot resolve the selected Kerberos cache";
     code = krb5_cc_resolve(ctx, name, &cache);
     if (code) {
         goto done;
     }
 
+    operation = "Cannot read the selected Kerberos cache principal";
     code = krb5_cc_get_principal(ctx, cache, &principal);
     if (code) {
         goto done;
     }
 
+    operation = "Cannot read Kerberos time";
     code = krb5_timeofday(ctx, &now);
     if (code) {
         goto done;
     }
 
+    operation = "Cannot start reading the selected Kerberos cache";
     code = krb5_cc_start_seq_get(ctx, cache, &cursor);
     if (code) {
         goto done;
     }
 
+    operation = "Cannot read credentials from the selected Kerberos cache";
     while ((code = krb5_cc_next_cred(ctx, cache, &cursor, &ticket)) == 0) {
         if (krb5_principal_compare(ctx, ticket.client, principal) &&
             !krb5_is_config_principal(ctx, ticket.server)) {
@@ -115,10 +148,15 @@ static bool validate_ccache(const char *name, dnsp_error *error)
         krb5_free_cred_contents(ctx, &ticket);
     }
 
-    krb5_cc_end_seq_get(ctx, cache, &cursor);
-
+    krb5_error_code end_code = krb5_cc_end_seq_get(ctx, cache, &cursor);
     if (code == KRB5_CC_END) {
-        code = valid ? 0 : expired ? KRB5KRB_AP_ERR_TKT_EXPIRED : KRB5_CC_NOTFOUND;
+        if (end_code) {
+            operation = "Cannot finish reading the selected Kerberos cache";
+            code = end_code;
+        } else {
+            operation = "Selected Kerberos cache has no usable credentials";
+            code = valid ? 0 : expired ? KRB5KRB_AP_ERR_TKT_EXPIRED : KRB5_CC_NOTFOUND;
+        }
     }
 
 done:
@@ -126,21 +164,17 @@ done:
         krb5_free_principal(ctx, principal);
     }
     if (cache) {
-        krb5_cc_close(ctx, cache);
+        krb5_error_code close_code = krb5_cc_close(ctx, cache);
+        if (code == 0 && close_code) {
+            operation = "Cannot close the selected Kerberos cache";
+            code = close_code;
+        }
     }
     if (ctx) {
         krb5_free_context(ctx);
     }
 
-    if (code) {
-        dnsp_error_set(error, code == KRB5KRB_AP_ERR_TKT_EXPIRED ?
-                       DNSP_ERROR_CREDENTIALS_EXPIRED : DNSP_ERROR_AUTHENTICATION,
-                       DNSP_ERROR_SOURCE_KRB5, (uint32_t)code,
-                       "Selected Kerberos cache has no usable credentials");
-        return false;
-    }
-
-    return true;
+    return kerberos_status(code, operation, error);
 }
 
 static void connect_deadline(struct tevent_context *ev, struct tevent_timer *timer,
@@ -225,8 +259,7 @@ dnsp_client *dnsp_client_open(const dnsp_client_options *options, dnsp_error *er
         int code = cli_credentials_set_ccache(client->credentials, client->loadparm,
             options->auth.kerberos.ccache_name, CRED_SPECIFIED, &cache_error);
         if (code != 0) {
-            dnsp_error_set(error, DNSP_ERROR_AUTHENTICATION, DNSP_ERROR_SOURCE_KRB5,
-                           (uint32_t)code, "Cannot open the explicitly selected Kerberos cache");
+            kerberos_status(code, "Cannot import the selected Kerberos cache into Samba", error);
             goto fail;
         }
         if (!cli_credentials_set_kerberos_state(client->credentials, CRED_USE_KERBEROS_REQUIRED, CRED_SPECIFIED)) {

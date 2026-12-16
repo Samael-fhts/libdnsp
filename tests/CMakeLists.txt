@@ -29,9 +29,14 @@ target_link_libraries(dnsp_test_client PRIVATE PkgConfig::SAMBA PkgConfig::KRB5
 target_link_options(dnsp_test_client PRIVATE
     "LINKER:--wrap=dcerpc_parse_binding"
     "LINKER:--wrap=cli_credentials_set_username"
-    "LINKER:--wrap=cli_credentials_set_domain")
+    "LINKER:--wrap=cli_credentials_set_domain"
+    "LINKER:--wrap=cli_credentials_set_ccache"
+    "LINKER:--wrap=krb5_init_context"
+    "LINKER:--wrap=krb5_cc_next_cred"
+    "LINKER:--wrap=krb5_cc_close"
+    "LINKER:--wrap=krb5_cc_end_seq_get")
 add_dependencies(dnsp_test_client generate-ndr)
-foreach(case IN ITEMS ntlm_username ntlm_domain ntlm_valid config_isolation config_missing config_invalid)
+foreach(case IN ITEMS ntlm_username ntlm_domain ntlm_valid config_isolation config_missing config_invalid cache_errors)
     add_test(NAME dnsp.client.${case} COMMAND dnsp_test_client ${case})
     set_tests_properties(dnsp.client.${case} PROPERTIES LABELS "local;unit;auth" TIMEOUT 20)
 endforeach()

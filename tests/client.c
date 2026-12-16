@@ -3,6 +3,8 @@
 
 #include <credentials.h>
 #include <dcerpc.h>
+#include <errno.h>
+#include <krb5.h>
 #include <param.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,8 +26,58 @@ static struct loadparm_context *original_loadparm;
 static const char *expected_realm;
 static unsigned released_configs;
 
+enum kerberos_failure {
+    KERBEROS_NORMAL, KERBEROS_INIT, KERBEROS_READ, KERBEROS_END, KERBEROS_CLOSE, KERBEROS_IMPORT
+};
+static enum kerberos_failure kerberos_failure;
+static krb5_error_code kerberos_code;
+
 /* No transport is reached. Only the interface pointer would be passed on. */
 const struct ndr_interface_table ndr_table_dnsserver = {0};
+
+krb5_error_code __real_krb5_init_context(krb5_context *);
+krb5_error_code __wrap_krb5_init_context(krb5_context *ctx)
+{
+    if (kerberos_failure == KERBEROS_INIT) {
+        return kerberos_code;
+    }
+    return __real_krb5_init_context(ctx);
+}
+
+krb5_error_code __real_krb5_cc_next_cred(krb5_context, krb5_ccache, krb5_cc_cursor *, krb5_creds *);
+krb5_error_code __wrap_krb5_cc_next_cred(krb5_context ctx, krb5_ccache cache,
+                                       krb5_cc_cursor *cursor, krb5_creds *ticket)
+{
+    if (kerberos_failure == KERBEROS_READ) {
+        return kerberos_code;
+    }
+    return __real_krb5_cc_next_cred(ctx, cache, cursor, ticket);
+}
+
+krb5_error_code __real_krb5_cc_end_seq_get(krb5_context, krb5_ccache, krb5_cc_cursor *);
+krb5_error_code __wrap_krb5_cc_end_seq_get(krb5_context ctx, krb5_ccache cache, krb5_cc_cursor *cursor)
+{
+    krb5_error_code code = __real_krb5_cc_end_seq_get(ctx, cache, cursor);
+    return kerberos_failure == KERBEROS_END ? kerberos_code : code;
+}
+
+krb5_error_code __real_krb5_cc_close(krb5_context, krb5_ccache);
+krb5_error_code __wrap_krb5_cc_close(krb5_context ctx, krb5_ccache cache)
+{
+    krb5_error_code code = __real_krb5_cc_close(ctx, cache);
+    return kerberos_failure == KERBEROS_CLOSE ? kerberos_code : code;
+}
+
+int __real_cli_credentials_set_ccache(struct cli_credentials *, struct loadparm_context *, const char *,
+                                      enum credentials_obtained, const char **);
+int __wrap_cli_credentials_set_ccache(struct cli_credentials *cred, struct loadparm_context *lp,
+                                      const char *name, enum credentials_obtained obtained, const char **message)
+{
+    if (kerberos_failure == KERBEROS_IMPORT) {
+        return kerberos_code;
+    }
+    return __real_cli_credentials_set_ccache(cred, lp, name, obtained, message);
+}
 
 bool __real_cli_credentials_set_username(struct cli_credentials *, const char *, enum credentials_obtained);
 bool __wrap_cli_credentials_set_username(struct cli_credentials *cred, const char *value,
@@ -146,12 +198,90 @@ static void configuration(const char *kind)
     }
 }
 
+static void cache_errors(void)
+{
+    krb5_context ctx;
+    krb5_ccache cache;
+    krb5_principal principal, server, saved;
+    krb5_creds ticket = {0};
+    krb5_timestamp now;
+    char *name;
+    dnsp_client_options options = {0};
+    dnsp_error error;
+    const enum kerberos_failure stages[] = {
+        KERBEROS_INIT, KERBEROS_READ, KERBEROS_END, KERBEROS_CLOSE, KERBEROS_IMPORT
+    };
+    const struct { krb5_error_code native; dnsp_status expected; } cases[] = {
+        {ENOMEM, DNSP_ERROR_NO_MEMORY},
+        {KRB5_CC_NOMEM, DNSP_ERROR_NO_MEMORY},
+        {EACCES, DNSP_ERROR_ACCESS_DENIED},
+        {EPERM, DNSP_ERROR_ACCESS_DENIED},
+        {KRB5_FCC_PERM, DNSP_ERROR_ACCESS_DENIED},
+        {KRB5_CC_READONLY, DNSP_ERROR_ACCESS_DENIED},
+        {EIO, DNSP_ERROR_UNAVAILABLE},
+        {KRB5_CC_IO, DNSP_ERROR_UNAVAILABLE},
+        {KRB5_FCC_INTERNAL, DNSP_ERROR_UNAVAILABLE},
+        {KRB5_CONFIG_CANTOPEN, DNSP_ERROR_UNAVAILABLE},
+        {KRB5_CC_UNKNOWN_TYPE, DNSP_ERROR_NOT_SUPPORTED},
+        {KRB5_CC_NOSUPP, DNSP_ERROR_NOT_SUPPORTED},
+        {KRB5_CONFIG_BADFORMAT, DNSP_ERROR_INVALID_ARGUMENT},
+        {KRB5_CC_BADNAME, DNSP_ERROR_INVALID_ARGUMENT},
+        {KRB5KRB_AP_ERR_TKT_EXPIRED, DNSP_ERROR_CREDENTIALS_EXPIRED},
+        {KRB5_FCC_NOFILE, DNSP_ERROR_AUTHENTICATION},
+        {KRB5_CC_FORMAT, DNSP_ERROR_AUTHENTICATION},
+    };
+
+    /* A valid-looking local ticket; no KDC, real credential or socket is used. */
+    CHECK(krb5_init_context(&ctx) == 0);
+    CHECK(krb5_cc_new_unique(ctx, "MEMORY", NULL, &cache) == 0);
+    CHECK(krb5_cc_get_full_name(ctx, cache, &name) == 0);
+    CHECK(krb5_parse_name(ctx, "test@EXAMPLE.INVALID", &principal) == 0);
+    CHECK(krb5_parse_name(ctx, "krbtgt/EXAMPLE.INVALID@EXAMPLE.INVALID", &server) == 0);
+    CHECK(krb5_cc_initialize(ctx, cache, principal) == 0);
+    CHECK(krb5_timeofday(ctx, &now) == 0);
+    ticket.client = principal;
+    ticket.server = server;
+    ticket.times.authtime = now - 10;
+    ticket.times.endtime = now + 600;
+    ticket.ticket.data = "synthetic";
+    ticket.ticket.length = 9;
+    CHECK(krb5_cc_store_cred(ctx, cache, &ticket) == 0);
+    options.server = "127.0.0.1";
+    options.auth_type = DNSP_AUTH_KERBEROS;
+    options.auth.kerberos.ccache_name = name;
+
+    for (size_t i = 0; i < sizeof(stages) / sizeof(stages[0]); ++i) {
+        for (size_t j = 0; j < sizeof(cases) / sizeof(cases[0]); ++j) {
+            kerberos_failure = stages[i];
+            kerberos_code = cases[j].native;
+            parse_calls = 0;
+            CHECK(dnsp_client_open(&options, &error) == NULL);
+            CHECK(error.code == cases[j].expected);
+            CHECK(error.source == DNSP_ERROR_SOURCE_KRB5);
+            CHECK(error.native_code == (uint32_t)cases[j].native && parse_calls == 0);
+        }
+    }
+
+    kerberos_failure = KERBEROS_NORMAL;
+    CHECK(krb5_cc_get_principal(ctx, cache, &saved) == 0);
+    krb5_free_principal(ctx, saved);
+    CHECK(krb5_cc_destroy(ctx, cache) == 0);
+    krb5_free_string(ctx, name);
+    krb5_free_principal(ctx, principal);
+    krb5_free_principal(ctx, server);
+    krb5_free_context(ctx);
+}
+
 int main(int argc, char **argv)
 {
     /* Only this process is affected; never load the user's Samba config. */
     CHECK(setenv("SMB_CONF_PATH", "/dev/null", 1) == 0);
 
     if (argc == 2) {
+        if (strcmp(argv[1], "cache_errors") == 0) {
+            cache_errors();
+            return 0;
+        }
         if (strcmp(argv[1], "config_isolation") == 0 || strcmp(argv[1], "config_missing") == 0 ||
             strcmp(argv[1], "config_invalid") == 0) {
             configuration(argv[1]);

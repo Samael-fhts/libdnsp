@@ -158,8 +158,11 @@ const char *dnsp_status_name(dnsp_status status);
  * DNSP_ERROR_INVALID_ARGUMENT for invalid options;
  * DNSP_ERROR_AUTHENTICATION for unusable credentials or inadequate protection;
  * DNSP_ERROR_CREDENTIALS_EXPIRED for an expired selected cache;
- * DNSP_ERROR_NO_MEMORY for allocation failure. Network/RPC errors are reported
- * as described in @ref dnsp_errors.
+ * DNSP_ERROR_NO_MEMORY for allocation failure; DNSP_ERROR_ACCESS_DENIED for
+ * inaccessible cache/configuration; DNSP_ERROR_NOT_SUPPORTED for an unsupported
+ * cache backend. Invalid Kerberos configuration is INVALID_ARGUMENT; cache I/O
+ * or unavailable configuration can be UNAVAILABLE. Original Kerberos codes are
+ * retained with source KRB5. Network/RPC errors follow @ref dnsp_errors.
  *
  * @warning Do not use the client concurrently or move its use to another
  *     thread. There is no automatic reconnect or write replay. Reopen after

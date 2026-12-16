@@ -106,6 +106,13 @@ All CTest scenarios run offline, without real RPC sockets or user Kerberos cache
 Auth tests use their own temporary file or MEMORY caches. Set `TMPDIR` to choose
 the temporary directory.
 
+Client-preparation cases stop before transport access. They check stored NTLM
+values, isolation and cleanup of loadparm configuration, and Kerberos errors at
+context creation, cache iteration/finalization and Samba import. Allocation,
+access, I/O, unsupported-backend and expired-ticket codes keep distinct library
+categories and their original KRB5 code. Missing/empty/future/corrupt caches still
+report authentication failure; no user's cache is modified or destroyed.
+
 ## Select tests and inspect failures
 
 ```sh
