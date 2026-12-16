@@ -473,6 +473,48 @@ static void test_metadata(void)
     CHECK(enum_calls == 0);
 }
 
+static void test_unsupported(bool known_to_ndr)
+{
+    TALLOC_CTX *input = talloc_new(NULL);
+    CHECK(input != NULL);
+    DATA_BLOB blob = load_fixture(input);
+    CHECK(blob.length == 43);
+    enum { TYPE_OFFSET = 2 };
+    const uint16_t type = known_to_ndr ? DNS_TYPE_DNAME : UINT16_C(0xfffe);
+    blob.data[TYPE_OFFSET] = (uint8_t)type;
+    blob.data[TYPE_OFFSET + 1] = (uint8_t)(type >> 8);
+    struct DNS_RPC_RECORD raw = {0};
+    dnsp_error error;
+
+    if (known_to_ndr) {
+        /* DNAME and CNAME carry the same name-shaped NDR union member. */
+        CHECK(pull_record(&blob, input, &raw) == NDR_ERR_SUCCESS);
+        CHECK(raw.wType == DNS_TYPE_DNAME);
+        dnsp_record *record = dnsp_record_create(&record_cases[RECORD_A].value, &error);
+        CHECK(record && error.code == DNSP_OK);
+        CHECK(!dnsp_record_from_rpc(record, &raw, &error));
+        CHECK(error.code == DNSP_ERROR_NOT_SUPPORTED);
+        dnsp_record_view view;
+        dnsp_record_get(record, &view, &error);
+        CHECK(error.code == DNSP_OK);
+        check_view(&view, &record_cases[RECORD_A].value);
+        dnsp_record_free(record);
+    } else {
+        CHECK(pull_record(&blob, input, &raw) == NDR_ERR_BAD_SWITCH);
+        NTSTATUS native = ndr_map_error2ntstatus(NDR_ERR_BAD_SWITCH);
+        /* The generated RPC layer receives a status, not the original NDR error. */
+        CHECK(NT_STATUS_EQUAL(native, ndr_map_error2ntstatus(NDR_ERR_LENGTH)));
+        CHECK(dnsp_error_begin(&error));
+        CHECK(!dnsp_rpc_status(native, WERR_OK, false, &error));
+        CHECK(error.source == DNSP_ERROR_SOURCE_NTSTATUS);
+        CHECK(error.native_code == NT_STATUS_V(native));
+        CHECK(error.code != DNSP_ERROR_NOT_SUPPORTED);
+    }
+
+    CHECK(enum_calls == 0);
+    talloc_free(input);
+}
+
 static void test_invalid(const char *name)
 {
     TALLOC_CTX *input = talloc_new(NULL);
@@ -523,6 +565,11 @@ int main(int argc, char **argv)
     }
 
     fixture_path = argv[2];
+    if (strcmp(argv[1], "record_dname_unsupported") == 0 || strcmp(argv[1], "record_unknown_type") == 0) {
+        test_unsupported(strcmp(argv[1], "record_dname_unsupported") == 0);
+        printf("PASS: unsupported-type boundary derived from %s\n", fixture_path);
+        return EXIT_SUCCESS;
+    }
     if (strcmp(argv[1], "record_metadata") == 0) {
         test_metadata();
         printf("PASS: metadata derived from %s\n", fixture_path);

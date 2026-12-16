@@ -130,6 +130,11 @@ set_tests_properties(dnsp.ndr.truncated_record dnsp.ndr.truncated_array dnsp.ndr
 add_test(NAME dnsp.ndr.record_metadata
     COMMAND dnsp_test_ndr record_metadata "${ndr_fixture_dir}/record_a.bin")
 set_tests_properties(dnsp.ndr.record_metadata PROPERTIES LABELS "local;unit;ndr" TIMEOUT 20)
+foreach(case IN ITEMS record_dname_unsupported record_unknown_type)
+    add_test(NAME dnsp.ndr.${case}
+        COMMAND dnsp_test_ndr "${case}" "${ndr_fixture_dir}/record_cname.bin")
+    set_tests_properties(dnsp.ndr.${case} PROPERTIES LABELS "local;unit;ndr" TIMEOUT 20)
+endforeach()
 
 # Real event-loop waiting, with generated send/recv replaced by local replies.
 add_executable(dnsp_tevent_baseline tevent_baseline.c)

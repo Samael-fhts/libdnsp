@@ -77,7 +77,7 @@ These are tests of internal implementation sources, like the existing internal
 tests, not a new binary-input API of the installed shared library. Internal NDR
 symbols remain private. All tests are offline and assert even with `NDEBUG`.
 
-The **19 offline scenarios** cover all nine readable record types, TXT parts
+The **21 offline scenarios** cover all nine readable record types, TXT parts
 including an empty part and a 255-byte part, zero TTL, SOA timers, empty results,
 multiple records and multiple nodes. They also check rejection of truncated
 headers/payloads and trailing record data.
@@ -89,6 +89,15 @@ in memory; it creates no new fixture and uses no libdnsp encoder for its input.
 The frozen vectors' nonzero `dwSerial` tests decoding only: this RPC-header
 field is ignored by the public API and is zero in outgoing requests, as required
 by MS-DNSP. It is not the SOA serial number in the payload.
+
+Two further in-memory derivatives change only the type field of the frozen
+CNAME vector. DNAME is accepted by NDR but rejected by libdnsp conversion with
+NOT_SUPPORTED; the previous local value remains intact. A type absent from the
+IDL union fails earlier with NDR_ERR_BAD_SWITCH. Samba's status translation maps
+that error and other decoding failures to the same NTSTATUS on the tested SDKs.
+The RPC wrapper receives that status, not the original NDR reason. These cases
+do not add RR support, skip records, alter the frozen vectors or send malformed
+data to a server.
 
 From the repository root, after configuring with `DNSP_BUILD_TESTS=ON`:
 

@@ -618,7 +618,7 @@ void dnsp_record_free(dnsp_record *record);
  *     success; DNSP_ERROR_INVALID_ARGUMENT for invalid inputs/filter,
  *     DNSP_ERROR_NODE_NOT_FOUND for an absent owner,
  *     DNSP_ERROR_ZONE_NOT_FOUND for a missing zone,
- *     DNSP_ERROR_NOT_SUPPORTED when a returned RR cannot be decoded, or
+ *     DNSP_ERROR_NOT_SUPPORTED when a decoded RR has an unsupported type, or
  *     another allocation/RPC/server error.
  * @return An owned record-list snapshot, including a non-NULL empty list
  *     when an existing owner has no matching records; NULL on failure.
@@ -629,6 +629,10 @@ void dnsp_record_free(dnsp_record *record);
  * result does not track later server edits. Unsupported records are not
  * silently skipped in an ALL result: the call fails rather than returning
  * a successful but incomplete snapshot.
+ * If Samba's NDR decoder cannot represent a wire type, it can fail before the
+ * library's RR conversion. That failure is reported through the RPC/native
+ * status, not necessarily NOT_SUPPORTED: Samba can map multiple decoding causes
+ * to the same status, so libdnsp cannot reliably identify that case alone.
  * @see dnsp_record_list_count, dnsp_record_list_get, dnsp_record_get
  */
 dnsp_record_list *dnsp_records_list(dnsp_client *client,
