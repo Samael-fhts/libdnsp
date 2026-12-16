@@ -36,10 +36,12 @@ target_link_options(dnsp_test_client PRIVATE
     "LINKER:--wrap=krb5_cc_close"
     "LINKER:--wrap=krb5_cc_end_seq_get")
 add_dependencies(dnsp_test_client generate-ndr)
-foreach(case IN ITEMS ntlm_username ntlm_domain ntlm_valid config_isolation config_missing config_invalid cache_errors)
+foreach(case IN ITEMS ntlm_username ntlm_domain ntlm_valid config_isolation config_missing
+        config_invalid config_unreadable cache_errors)
     add_test(NAME dnsp.client.${case} COMMAND dnsp_test_client ${case})
     set_tests_properties(dnsp.client.${case} PROPERTIES LABELS "local;unit;auth" TIMEOUT 20)
 endforeach()
+set_tests_properties(dnsp.client.config_unreadable PROPERTIES SKIP_RETURN_CODE 77)
 
 # Compile the private mapper directly without exporting internal API symbols.
 add_executable(dnsp_test_error error.c "${PROJECT_SOURCE_DIR}/src/dnsp_error.c")

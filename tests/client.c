@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define CHECK(condition) \
@@ -151,7 +152,7 @@ static void ntlm_credentials(enum credential_failure failure)
     }
 }
 
-static void configuration(const char *kind)
+static int configuration(const char *kind)
 {
     const char *directory = getenv("TMPDIR");
     char path[4096];
@@ -159,6 +160,13 @@ static void configuration(const char *kind)
     dnsp_error error;
     bool missing = strcmp(kind, "config_missing") == 0;
     bool invalid = strcmp(kind, "config_invalid") == 0;
+    bool unreadable = strcmp(kind, "config_unreadable") == 0;
+    dnsp_status expected = invalid ? DNSP_ERROR_INVALID_ARGUMENT : DNSP_ERROR_NO_MEMORY;
+
+    if (unreadable && geteuid() == 0) {
+        puts("Permission test requires an unprivileged user");
+        return 77;
+    }
 
     CHECK(snprintf(path, sizeof(path), "%s/libdnsp-config-XXXXXX",
                    directory && *directory ? directory : "/tmp") < (int)sizeof(path));
@@ -171,6 +179,9 @@ static void configuration(const char *kind)
     CHECK(fclose(stream) == 0);
     if (missing) {
         CHECK(unlink(path) == 0);
+    } else if (unreadable) {
+        CHECK(chmod(path, 0) == 0);
+        expected = DNSP_ERROR_ACCESS_DENIED;
     }
     CHECK(setenv("SMB_CONF_PATH", path, 1) == 0);
 
@@ -186,9 +197,9 @@ static void configuration(const char *kind)
     for (unsigned i = 0; i < 20; ++i) {
         parse_calls = 0;
         CHECK(dnsp_client_open(&options, &error) == NULL);
-        CHECK(error.code == (invalid ? DNSP_ERROR_INVALID_ARGUMENT : DNSP_ERROR_NO_MEMORY));
-        CHECK(parse_calls == (invalid ? 0u : 1u));
-        CHECK(released_configs == (invalid ? 0u : i + 1));
+        CHECK(error.code == expected);
+        CHECK(parse_calls == (expected == DNSP_ERROR_NO_MEMORY ? 1u : 0u));
+        CHECK(released_configs == (expected == DNSP_ERROR_NO_MEMORY ? i + 1 : 0u));
         CHECK(loadparm_init_global(false) == original_loadparm);
         CHECK(strcmp(getenv("SMB_CONF_PATH"), path) == 0);
     }
@@ -196,6 +207,7 @@ static void configuration(const char *kind)
     if (!missing) {
         CHECK(unlink(path) == 0);
     }
+    return 0;
 }
 
 static void cache_errors(void)
@@ -283,9 +295,8 @@ int main(int argc, char **argv)
             return 0;
         }
         if (strcmp(argv[1], "config_isolation") == 0 || strcmp(argv[1], "config_missing") == 0 ||
-            strcmp(argv[1], "config_invalid") == 0) {
-            configuration(argv[1]);
-            return 0;
+            strcmp(argv[1], "config_invalid") == 0 || strcmp(argv[1], "config_unreadable") == 0) {
+            return configuration(argv[1]);
         }
         if (strcmp(argv[1], "ntlm_username") == 0) {
             ntlm_credentials(USERNAME_MISSING);
