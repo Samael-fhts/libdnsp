@@ -172,6 +172,55 @@ installed Samba, without Python or a DC during the test run. See
 Neither group checks real authentication, complete network RPC exchanges or DC
 behavior. Use live tests for those checks.
 
+## Install and use from another project
+
+Choose the prefix when configuring. For example, these commands install only
+under your home directory and require no system package changes:
+
+```sh
+cmake -S . -B build/install -DCMAKE_INSTALL_PREFIX="$HOME/.local/opt/libdnsp" -DCMAKE_INSTALL_LIBDIR=lib
+cmake --build build/install --parallel
+cmake --install build/install
+```
+
+The explicit relative `lib` directory makes this example independent of the
+distribution's `lib`/`lib64` default. The RPM uses the normal ALT library directory.
+Runtime Samba, Kerberos, talloc and tevent dependencies must remain installed.
+
+A separate CMake consumer needs no Samba headers in its source code:
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(example LANGUAGES C)
+find_package(LibDnsp CONFIG REQUIRED)
+add_executable(example main.c)
+target_link_libraries(example PRIVATE LibDnsp::dnsp)
+```
+
+Put this file and your `main.c` in `consumer/`, then configure and build it:
+
+```sh
+cmake -S consumer -B consumer/build -DCMAKE_PREFIX_PATH="$HOME/.local/opt/libdnsp"
+cmake --build consumer/build --parallel
+```
+
+For `pkg-config`, with the same configured prefix and `lib` layout:
+
+```sh
+export PKG_CONFIG_PATH="$HOME/.local/opt/libdnsp/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+cc main.c -o example $(pkg-config --cflags --libs libdnsp) -Wl,-rpath,"$(pkg-config --variable=libdir libdnsp)"
+```
+
+The runtime path is useful for this non-system prefix. Normal system-installed
+libraries do not need that extra path. Do not change only the install-time prefix
+and expect `libdnsp.pc` to follow it: reconfigure with the intended prefix first.
+Custom absolute library/include directories and relocatable `.pc` installation
+remain outside the currently verified packaging layout.
+
+The [C++17 and Qt examples](examples/cpp17/README.md) show ownership and worker-thread
+use. Installed public headers and external consumers are also checked by
+`dnsp.consumer.installed`; that test uses CMake, not `pkg-config` or RPM installation.
+
 ## Sanitizers and memory checks
 
 ```sh

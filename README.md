@@ -34,6 +34,13 @@ Build and offline checks have passed on x86_64 with SDK 4.19.9 (p10) and
 4.22.11 (p11); live checks used SDK 4.22.11. SDK 4.20–4.21 builds remain
 unverified; selecting an older IDL alone does not establish compatibility.
 
+## Install and use
+
+Install a configured build with `cmake --install build`. Choose the installation
+prefix during configuration; the public header is `<libdnsp/dnsp.h>` and the
+CMake target is `LibDnsp::dnsp`. See [installation and external consumers](TESTING.md#install-and-use-from-another-project)
+for a user-owned prefix, `find_package` and `pkg-config` examples.
+
 ## Further reading
 
 - [Build requirements and testing](TESTING.md)
