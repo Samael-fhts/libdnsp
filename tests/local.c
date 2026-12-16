@@ -2,7 +2,16 @@
 #include <libdnsp/dnsp.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+#define CHECK(condition) \
+    do { \
+        if (!(condition)) { \
+            fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #condition); \
+            abort(); \
+        } \
+    } while (0)
 
 int main(void)
 {
@@ -10,9 +19,8 @@ int main(void)
     dnsp_record_view input = {0}, output = {0};
     dnsp_record *record;
 
-    if (dnsp_zone_get_properties(NULL, &error) != NULL || error.code != DNSP_ERROR_INVALID_ARGUMENT) {
-        return 1;
-    }
+    CHECK(dnsp_zone_get_properties(NULL, &error) == NULL);
+    CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT);
 
     input.type = DNSP_TYPE_MX;
     input.ttl_seconds = 300;
@@ -20,32 +28,21 @@ int main(void)
     input.data.mx.exchange = "mail.example.org";
 
     record = dnsp_record_create(&input, &error);
-    if (!record || error.code != DNSP_OK) {
-        return 1;
-    }
+    CHECK(record && error.code == DNSP_OK);
 
     dnsp_record_get(record, &output, &error);
-    if (error.code != DNSP_OK || output.type != DNSP_TYPE_MX ||
-        output.data.mx.preference != 10 || output.ttl_seconds != 300 ||
-        strcmp(output.data.mx.exchange, "mail.example.org.") != 0) {
-        dnsp_record_free(record);
-        return 1;
-    }
+    CHECK(error.code == DNSP_OK && output.type == DNSP_TYPE_MX);
+    CHECK(output.data.mx.preference == 10 && output.ttl_seconds == 300);
+    CHECK(strcmp(output.data.mx.exchange, "mail.example.org.") == 0);
 
     dnsp_record_set(record, &output, &error);
-    if (error.code != DNSP_OK) {
-        dnsp_record_free(record);
-        return 1;
-    }
+    CHECK(error.code == DNSP_OK);
     const dnsp_record_metadata *metadata = dnsp_record_get_metadata(record, &error);
-    if (!metadata || error.code != DNSP_OK || metadata->available || metadata->flags || metadata->timestamp) {
-        dnsp_record_free(record);
-        return 1;
-    }
+    CHECK(metadata && error.code == DNSP_OK);
+    CHECK(!metadata->available && metadata->flags == 0 && metadata->timestamp == 0);
+
     dnsp_record_free(record);
-    if (error.code != DNSP_OK) {
-        return 1;
-    }
+    CHECK(error.code == DNSP_OK);
 
     puts("C11 consumer passed");
     return 0;
