@@ -473,9 +473,10 @@ void dnsp_zone_delete(dnsp_client *client, const char *zone_name, dnsp_error *er
     if (name) {
         zone = dnsp_zone_query(client, name, error);
         if (zone) {
-            if (!zone->info.is_ds_integrated) {
+            if (!zone->info.is_ds_integrated || zone->info.type == DNSP_ZONE_TYPE_CACHE ||
+                zone->info.type == DNSP_ZONE_TYPE_SECONDARY_CACHE) {
                 dnsp_error_set(error, DNSP_ERROR_NOT_SUPPORTED, 0, 0,
-                               "Only AD-integrated zones can be deleted");
+                               "Only AD-integrated non-cache zones can be deleted");
             } else {
                 dnsp_rpc_operation(client, tmp, name, "DeleteZoneFromDs", DNSSRV_TYPEID_NULL, data, error);
             }

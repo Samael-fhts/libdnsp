@@ -70,6 +70,9 @@ static struct {
     uint16_t record_count;
     uint32_t child_count;
     bool zone_properties;
+    bool override_zone_type;
+    uint32_t zone_type;
+    bool non_ds_zone;
     bool override_zone_policies;
     enum DNS_ZONE_SECONDARY_SECURITY transfer_policy;
     enum DNS_ZONE_NOTIFY_LEVEL notify_policy;
@@ -342,8 +345,8 @@ bool dnsp_rpc_query(dnsp_client *client, TALLOC_CTX *ctx, const char *zone,
     data->ZoneInfo->pszZoneName = talloc_strdup(data->ZoneInfo, zone);
     data->ZoneInfo->pszDpFqdn = talloc_strdup(data->ZoneInfo, "DomainDnsZones.example.org");
     CHECK(data->ZoneInfo->pszZoneName && data->ZoneInfo->pszDpFqdn);
-    data->ZoneInfo->dwZoneType = DNS_ZONE_TYPE_PRIMARY;
-    data->ZoneInfo->fUseDatabase = 1;
+    data->ZoneInfo->dwZoneType = mock.override_zone_type ? mock.zone_type : DNS_ZONE_TYPE_PRIMARY;
+    data->ZoneInfo->fUseDatabase = !mock.non_ds_zone;
     data->ZoneInfo->fReverse = strstr(zone, "arpa") != NULL;
     if (mock.zone_properties) {
         mock_zone_properties(data->ZoneInfo);
@@ -1180,6 +1183,39 @@ static void node_count_failure(void)
     talloc_free(client);
 }
 
+static void zone_delete_types(void)
+{
+    dnsp_client *client = client_new();
+    dnsp_error error;
+    const struct {
+        uint32_t type;
+        bool integrated;
+        const char *name;
+        dnsp_status expected;
+    } cases[] = {
+        {DNS_ZONE_TYPE_CACHE, true, ".", DNSP_ERROR_NOT_SUPPORTED},
+        {DNS_ZONE_TYPE_SECONDARY_CACHE, true, "cache.example.org", DNSP_ERROR_NOT_SUPPORTED},
+        {DNS_ZONE_TYPE_PRIMARY, false, "example.org", DNSP_ERROR_NOT_SUPPORTED},
+        {DNS_ZONE_TYPE_PRIMARY, true, "example.org", DNSP_OK},
+        {DNS_ZONE_TYPE_PRIMARY, true, ".", DNSP_OK},
+    };
+    const size_t blocks = talloc_total_blocks(NULL);
+
+    mock.override_zone_type = true;
+    for (size_t i = 0; i < ARRAY_SIZE(cases); ++i) {
+        mock.zone_type = cases[i].type;
+        mock.non_ds_zone = !cases[i].integrated;
+        mock.operations = 0;
+
+        dnsp_zone_delete(client, cases[i].name, &error);
+        CHECK(error.code == cases[i].expected);
+        CHECK(mock.operations == (cases[i].expected == DNSP_OK ? 1u : 0u));
+        CHECK(talloc_total_blocks(NULL) == blocks);
+    }
+
+    talloc_free(client);
+}
+
 static void unsupported_writes(void)
 {
     dnsp_client *client = client_new();
@@ -1313,6 +1349,7 @@ int main(int argc, char **argv)
         {"empty_results", empty_results},
         {"node_counts", node_counts},
         {"node_count_failure", node_count_failure},
+        {"zone_delete_types", zone_delete_types},
         {"zone_properties", zone_properties},
         {"zone_empty_properties", zone_empty_properties},
         {"zone_address_families", zone_address_families},

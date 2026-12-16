@@ -365,12 +365,14 @@ dnsp_zone_create_result dnsp_zone_create(dnsp_client *client,
  * @param[out] error Required writable status/diagnostic output. DNSP_OK means
  *     the server confirmed deletion. Relevant failures include
  *     DNSP_ERROR_ZONE_NOT_FOUND, DNSP_ERROR_ACCESS_DENIED and
- *     DNSP_ERROR_NOT_SUPPORTED for a non-AD-integrated zone. Invalid arguments,
+ *     DNSP_ERROR_NOT_SUPPORTED for a non-AD-integrated or cache zone. Invalid arguments,
  *     allocation and RPC errors are also possible; a lost write reply can
  *     produce DNSP_ERROR_OUTCOME_UNKNOWN.
  *
- * Queries zone properties before deletion. Non-AD-integrated zones, including
- * the root-hints cache, are not supported. Existing local snapshots remain
+ * Queries zone properties before deletion. Non-AD-integrated zones and zones of
+ * type CACHE or SECONDARY_CACHE (including root hints) are not supported, even
+ * when the server reports a cache as AD-integrated. A primary root zone named
+ * "." is not rejected solely because of its name. Existing local snapshots remain
  * valid as memory objects but are not refreshed or marked as deleted.
  *
  * @warning Destructive server operation: no confirmation dialog, automatic

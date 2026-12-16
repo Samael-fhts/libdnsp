@@ -49,7 +49,7 @@ target_link_options(dnsp_test_internal PRIVATE
     "LINKER:--wrap=talloc_strndup" "LINKER:--wrap=talloc_asprintf")
 foreach(case IN ITEMS names_normalization names_owners names_reverse conversions_encode
         conversions_decode malformed_rpc allocation_stability allocation_failures result_lifetime malformed_lists
-        empty_results node_counts node_count_failure zone_properties zone_empty_properties zone_address_families
+        empty_results node_counts node_count_failure zone_delete_types zone_properties zone_empty_properties zone_address_families
         zone_property_policies zone_malformed_properties zone_allocation_failures
         record_metadata record_metadata_failures record_metadata_writes
         unsupported_writes compound_stop compound_partial)
