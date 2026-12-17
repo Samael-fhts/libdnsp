@@ -4,8 +4,26 @@
 
 #include "dnsp_raii.hpp"
 #include <ostream>
+#include <sstream>
 
 namespace dnsp_example {
+
+inline std::string format_metadata(const dnsp_record_metadata &metadata)
+{
+    if (!metadata.available) {
+        return "metadata unavailable";
+    }
+
+    std::ostringstream out;
+    out << "flags=0x" << std::hex << metadata.flags
+        << " rank=0x" << (metadata.flags & DNSP_RECORD_RANK_MASK) << std::dec;
+    if (metadata.timestamp == 0) {
+        out << " static";
+    } else {
+        out << " timestamp=" << metadata.timestamp << " hours since 1601-01-01 UTC";
+    }
+    return out.str();
+}
 
 inline void print_record(std::ostream &out, const Record &record)
 {

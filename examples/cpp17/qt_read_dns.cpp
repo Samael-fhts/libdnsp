@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 // Qt 5/6 + C++17: read-only RPC in a worker; independent values in the main thread.
 #include "qt_values.hpp"
+#include "record_output.hpp"
 
 #include <QCoreApplication>
 #include <QFutureWatcher>
@@ -13,6 +14,8 @@ namespace values = dnsp_example::qt;
 struct ReadResult {
     QList<values::ZoneInfo> zones;
     std::optional<values::ZoneInfo> selected_zone;
+    values::ZoneProperties properties;
+
     QList<values::NodeInfo> children;
     QList<values::RecordInfo> records;
 
@@ -35,6 +38,7 @@ static ReadResult read_in_worker(const QString &server, const QString &ccache,
 
         const auto zone = client.query_zone(values::utf8(zone_name));
         result.selected_zone = values::zone_info(zone.info());
+        result.properties = values::zone_properties(zone.properties_view());
 
         const auto children = client.list_nodes(values::utf8(zone_name), values::utf8(owner_name));
         for (size_t i = 0; i < children.size(); ++i) {
@@ -43,7 +47,7 @@ static ReadResult read_in_worker(const QString &server, const QString &ccache,
 
         const auto records = client.list_records(values::utf8(zone_name), values::utf8(owner_name));
         for (size_t i = 0; i < records.size(); ++i) {
-            result.records.append(values::record_info(records.at(i)));
+            result.records.append(values::record_info(records.snapshot_at(i)));
         }
     } catch (const demo::Error &error) {
         result.error = error.detail();
@@ -52,7 +56,7 @@ static ReadResult read_in_worker(const QString &server, const QString &ccache,
         result.error.code = DNSP_ERROR_INTERNAL;
         result.error_message = QString::fromUtf8(error.what());
     }
-    // All RAII objects have been destroyed in the worker; return only Qt values.
+    // Only independent values cross the thread boundary.
     return result;
 }
 
@@ -81,12 +85,24 @@ int main(int argc, char **argv)
             out << "Zone: " << zone.name << '\n';
         }
         out << "Selected: " << result.selected_zone->name << '\n';
+        const auto &properties = result.properties;
+        out << "  aging=" << properties.aging.enabled
+            << " refresh_hours=" << properties.aging.refresh_interval_hours
+            << " transfer_policy=" << properties.transfer.policy << '\n';
+        for (const auto &address : properties.transfer.masters) {
+            out << "  master=" << address << '\n';
+        }
+        if (properties.storage.data_file) {
+            out << "  zone_file=" << *properties.storage.data_file << '\n';
+        }
+
         for (const auto &child : result.children) {
             out << "Child: " << child.name << " records=" << child.record_count
                 << " children=" << child.child_count << '\n';
         }
         for (const auto &record : result.records) {
             out << "type=" << record.type << " ttl=" << record.ttl_seconds << ' ' << record.data << '\n';
+            out << "  " << QString::fromStdString(demo::format_metadata(record.metadata)) << '\n';
             for (const auto &part : record.txt_parts) {
                 out << "  TXT bytes (hex): " << part.toHex(' ') << '\n';
             }

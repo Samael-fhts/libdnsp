@@ -9,10 +9,10 @@ They need no Samba headers or libdnsp sources, and the public API has no Qt type
 | File | Demonstrates | Server access |
 |---|---|---|
 | `local_records.cpp` | All seven writable record types, deep copies, moves, views, local TTL changes and exceptions | None |
-| `read_dns.cpp` | Zones, properties, child nodes, records and data that outlives the client | Read-only |
+| `read_dns.cpp` | Zone properties, child nodes and record snapshots with server metadata | Read-only |
 | `write_dns.cpp` | Create a zone; add, read, update, rename and delete records; delete the zone | Requires `--write`; new `*.invalid` zone only |
 | `qt_local_records.cpp` | Independent Qt values for the UI, including exact TXT bytes | None |
-| `qt_read_dns.cpp` | Read through QtConcurrent and return Qt values to the main thread | Read-only |
+| `qt_read_dns.cpp` | Zone properties and record metadata passed from QtConcurrent to the main thread | Read-only |
 | `qt_values.hpp` | `QString`, `QList` and `QByteArray` adapters without borrowed pointers | None |
 | `dnsp_raii.hpp` | Shared C++ resource-management wrappers | Only through explicit API use |
 | `record_output.hpp` | Output for all nine readable record types, including read-only NS/SOA | None |
@@ -42,8 +42,7 @@ SDK and compatible PIDL; see [TESTING.md](../../TESTING.md). Use
 
 ## Build with Qt
 
-Qt is optional. Install QtCore and QtConcurrent development packages; no QtWidgets,
-QML or `moc` is needed. This option does not change libdnsp or add CTest tests.
+The optional Qt examples require QtCore and QtConcurrent development packages.
 
 ```sh
 cmake -S examples/cpp17 -B build/cpp17-qt6 \
@@ -55,6 +54,17 @@ cmake --build build/cpp17-qt6 --parallel
 For Qt 5, use a separate build directory and `-DDNSP_EXAMPLES_QT_MAJOR=5`.
 Plain C++ examples are still built. `dnsp_qt_local_records` runs offline;
 `dnsp_qt_read_dns` needs a domain controller (DC).
+
+## Offline test
+
+`-DBUILD_TESTING=ON` enables the snapshot lifetime and metadata test in either
+build. The following commands reuse the Qt 6 configuration above:
+
+```sh
+cmake -S examples/cpp17 -B build/cpp17-qt6 -DBUILD_TESTING=ON
+cmake --build build/cpp17-qt6 --parallel
+ctest --test-dir build/cpp17-qt6 --output-on-failure
+```
 
 ## Read from a server
 
@@ -96,11 +106,13 @@ create, use and close it in **one thread**, without overlapping calls.
 
 - `Zone::info()`, `ZoneList::at()` and `NodeList::at()` return values with their
   own `std::string` data.
-- `RecordList::at()` allocates an **independent deep copy** that outlives the list.
-  The C function `dnsp_record_list_get()` instead returns a borrowed const pointer.
-  This wrapper copies the writable value only, not server metadata. Inspect
-  `dnsp_record_get_metadata()` on the original list-owned C record when needed;
-  local copies correctly report `available == 0`.
+- `Zone::properties_view()` borrows the result of `dnsp_zone_get_properties()`
+  from the same `ZoneInfo` response as `info()`. `Zone::properties()` copies all
+  settings, including the address lists and optional zone file name. The Qt
+  adapter copies the view directly into `QStringList` and `QString` values.
+- `RecordList::at()` returns an independent, editable copy of the record value.
+  `RecordList::snapshot_at()` also copies the metadata returned by
+  `dnsp_record_get_metadata()` for the original list entry. Both operations are local.
 - `Record::clone()` makes a deep copy; `std::move` only transfers ownership.
 - `Record::view()` is still borrowed: its pointers remain valid until the record
   is destroyed or `set()` succeeds. Copying a view does not copy its strings.
@@ -111,10 +123,18 @@ create, use and close it in **one thread**, without overlapping calls.
 auto saved = [&] {
     dnsp_example::Client client(server, ccache);
     auto records = client.list_records("example.org", "www", DNSP_TYPE_A);
-    return records.at(0); // Deep copy; at(0) throws Error if the list is empty.
+    return records.snapshot_at(0); // Throws Error if the list is empty.
 }();
-// Both client and records are destroyed. saved remains a complete local record.
+// The snapshot outlives the list and client.
+std::cout << "TTL: " << saved.value.view().ttl_seconds << '\n';
+if (saved.metadata.available) {
+    std::cout << "Rank: " << (saved.metadata.flags & DNSP_RECORD_RANK_MASK) << '\n';
+}
 ```
+
+When `metadata.available` is set, a zero timestamp identifies a static record;
+other timestamps count UTC hours since 1601-01-01. Local edits to `value` leave
+the saved metadata intact. The local record itself has `available == 0`.
 
 ## Local records versus server writes
 

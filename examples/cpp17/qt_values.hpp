@@ -9,6 +9,7 @@
 #include <QByteArray>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 namespace dnsp_example::qt {
 
@@ -63,6 +64,13 @@ inline ZoneInfo zone_info(const dnsp_example::ZoneInfo &source)
     return result;
 }
 
+using ZoneProperties = BasicZoneProperties<QString, QStringList>;
+
+inline ZoneProperties zone_properties(const dnsp_zone_properties &view)
+{
+    return ZoneProperties::copy(view, string);
+}
+
 
 
 struct NodeInfo {
@@ -83,6 +91,8 @@ struct RecordInfo {
     quint32 ttl_seconds{};
     QString data;                 // Presentation for a table or UI.
     QList<QByteArray> txt_parts;   // Exact TXT bytes; not necessarily UTF-8.
+
+    dnsp_record_metadata metadata{}; // Unavailable for local records.
 };
 
 inline RecordInfo record_info(const Record &record)
@@ -136,6 +146,13 @@ inline RecordInfo record_info(const Record &record)
     }
 
     return result; // Owned QString/QByteArray values only; no borrowed pointers.
+}
+
+inline RecordInfo record_info(const RecordSnapshot &snapshot)
+{
+    auto result = record_info(snapshot.value);
+    result.metadata = snapshot.metadata;
+    return result;
 }
 
 // Examples of converting Qt values back into RAII records.

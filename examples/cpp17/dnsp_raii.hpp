@@ -195,6 +195,89 @@ inline ZoneInfo copy_zone_info(const dnsp_zone_info &view)
     return info;
 }
 
+// The C++ and Qt examples use the same fields with different owning containers.
+template<class String, class AddressList>
+struct BasicZoneProperties {
+    uint32_t rpc_structure_version{};
+    uint32_t directory_partition_flags{};
+
+    struct {
+        bool enabled{};
+        uint32_t no_refresh_interval_hours{};
+        uint32_t refresh_interval_hours{};
+        uint32_t available_for_scavenge_time_hours{};
+        AddressList scavenge_servers;
+    } aging;
+
+    struct {
+        dnsp_zone_transfer_policy policy{};
+        dnsp_zone_notify_policy notify_policy{};
+
+        AddressList masters;
+        AddressList secondaries;
+        AddressList notify_servers;
+        AddressList local_masters;
+    } transfer;
+
+    dnsp_zone_forwarding forwarding{};
+
+    struct {
+        std::optional<String> data_file;
+        bool is_auto_created{};
+        bool uses_wins{};
+        bool uses_nbstat{};
+    } storage;
+
+    dnsp_zone_status status{};
+
+    static BasicZoneProperties copy(const dnsp_zone_properties &view, String (*text)(const char *))
+    {
+        const auto addresses = [text](const dnsp_address_list &list) {
+            AddressList result;
+            for (size_t i = 0; i < list.count; ++i) {
+                result.push_back(text(list.addresses[i]));
+            }
+            return result;
+        };
+
+        BasicZoneProperties result;
+        result.rpc_structure_version = view.rpc_structure_version;
+        result.directory_partition_flags = view.directory_partition_flags;
+
+        result.aging.enabled = view.aging.enabled != 0;
+        result.aging.no_refresh_interval_hours = view.aging.no_refresh_interval_hours;
+        result.aging.refresh_interval_hours = view.aging.refresh_interval_hours;
+        result.aging.available_for_scavenge_time_hours = view.aging.available_for_scavenge_time_hours;
+        result.aging.scavenge_servers = addresses(view.aging.scavenge_servers);
+
+        result.transfer.policy = view.transfer.policy;
+        result.transfer.notify_policy = view.transfer.notify_policy;
+        result.transfer.masters = addresses(view.transfer.masters);
+        result.transfer.secondaries = addresses(view.transfer.secondaries);
+        result.transfer.notify_servers = addresses(view.transfer.notify_servers);
+        result.transfer.local_masters = addresses(view.transfer.local_masters);
+
+        if (view.storage.data_file) {
+            result.storage.data_file = text(view.storage.data_file);
+        }
+        result.storage.is_auto_created = view.storage.is_auto_created != 0;
+        result.storage.uses_wins = view.storage.uses_wins != 0;
+        result.storage.uses_nbstat = view.storage.uses_nbstat != 0;
+
+        // These two C structures contain only scalar fields.
+        result.forwarding = view.forwarding;
+        result.status = view.status;
+        return result;
+    }
+};
+
+using ZoneProperties = BasicZoneProperties<std::string, std::vector<std::string>>;
+
+inline ZoneProperties copy_zone_properties(const dnsp_zone_properties &view)
+{
+    return ZoneProperties::copy(view, [](const char *s) { return std::string(s); });
+}
+
 
 
 struct NodeInfo {
@@ -215,6 +298,19 @@ public:
         check(error, "dnsp_zone_get_info");
         return copy_zone_info(value);
     }
+
+    // The view borrows the same ZoneInfo response as info().
+    const dnsp_zone_properties &properties_view() const &
+    {
+        dnsp_error error{};
+        const auto *view = dnsp_zone_get_properties(handle_.get(), &error);
+        check(error, "dnsp_zone_get_properties");
+        return *view;
+    }
+
+    const dnsp_zone_properties &properties_view() const && = delete;
+
+    ZoneProperties properties() const { return copy_zone_properties(properties_view()); }
 
 private:
     friend class Client;
@@ -265,26 +361,45 @@ private:
 
 
 
+// The observation belongs to the original list entry, not to the editable copy.
+struct RecordSnapshot {
+    Record value;
+    dnsp_record_metadata metadata{};
+};
+
 class RecordList {
 public:
     size_t size() const noexcept { return dnsp_record_list_count(handle_.get()); }
 
-    // The C API list_get returns a borrowed pointer. Here we deliberately return
-    // an independent DEEP COPY so the Record can outlive the list.
-    // This allocates memory; account for that cost when handling large lists.
-    Record at(size_t index) const
+    Record at(size_t index) const { return copy_value(entry(index)); }
+
+    RecordSnapshot snapshot_at(size_t index) const
+    {
+        const auto *raw = entry(index);
+        dnsp_error error{};
+        const auto *metadata = dnsp_record_get_metadata(raw, &error);
+        check(error, "dnsp_record_get_metadata");
+        return {copy_value(raw), *metadata};
+    }
+
+private:
+    const dnsp_record *entry(size_t index) const
     {
         dnsp_error error{};
         const auto *raw = dnsp_record_list_get(handle_.get(), index, &error);
         check(error, "dnsp_record_list_get");
+        return raw;
+    }
 
+    static Record copy_value(const dnsp_record *raw)
+    {
+        dnsp_error error{};
         dnsp_record_view value{};
         dnsp_record_get(raw, &value, &error);
         check(error, "dnsp_record_get");
         return Record(value);
     }
 
-private:
     friend class Client;
     explicit RecordList(dnsp_record_list *raw) : handle_(raw, &dnsp_record_list_free) {}
 
