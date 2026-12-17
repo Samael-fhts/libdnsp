@@ -161,10 +161,6 @@ Known `possibly lost` reports remain unsuppressed and **fail strict checks**:
 
 ## Mutation checks
 
-**Current limitation:** `tests/mutate.py` omits `.gear/libdnsp.spec` from its
-temporary source copy. CMake needs this file to read the project version, so
-configuration fails before the baseline runs.
-
 ```sh
 python3 tests/mutate.py --output build/mutations.json
 ```

@@ -36,7 +36,8 @@ MUTATIONS = (
      "if (result.add_new.state != DNSP_STEP_SUCCEEDED) {", "if (false) {",
      "dnsp.internal.compound_stop", "error.code == DNSP_ERROR_ACCESS_DENIED"),
     ("misclassify_session", "src/dnsp_error.c",
-     "code = DNSP_ERROR_SESSION_EXPIRED;", "code = DNSP_ERROR_CREDENTIALS_EXPIRED;",
+     "STATUS_ENTRY(NT_STATUS_NETWORK_SESSION_EXPIRED, DNSP_ERROR_SESSION_EXPIRED)",
+     "STATUS_ENTRY(NT_STATUS_NETWORK_SESSION_EXPIRED, DNSP_ERROR_CREDENTIALS_EXPIRED)",
      "dnsp.error.session_expiration", "error.code == expected"),
     ("read_classification_for_write", "src/dnsp_rpc.c",
      "return dnsp_rpc_status(status, result, write, error);",
@@ -69,6 +70,10 @@ def main():
         for name in ("src", "include", "samba", "cmake", "tests"):
             shutil.copytree(ROOT / name, root / name)
         shutil.copy2(ROOT / "CMakeLists.txt", root / "CMakeLists.txt")
+        # CMake reads the project version from the RPM spec.
+        (root / ".gear").mkdir()
+        shutil.copy2(ROOT / ".gear/libdnsp.spec", root / ".gear")
+
         configure = ["cmake", "-S", ".", "-B", "build", "-DDNSP_BUILD_TESTS=ON",
                      "-DCMAKE_BUILD_TYPE=Debug"]
         # Preserve the selected installed generator without copying build output.
