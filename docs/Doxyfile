@@ -20,6 +20,11 @@ HAVE_DOT               = NO
 FULL_PATH_NAMES        = NO
 TIMESTAMP              = NO
 
+# Show fields and their descriptions together, in declaration order.
+INLINE_SIMPLE_STRUCTS  = YES
+REPEAT_BRIEF           = NO
+SORT_MEMBER_DOCS       = NO
+
 # Check documentation completeness and correctness.
 WARNINGS               = YES
 WARN_IF_UNDOCUMENTED   = YES

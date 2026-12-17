@@ -9,127 +9,84 @@
 
 /**
  * @file
- * Public data model. Functions are declared in <libdnsp/dnsp.h>.
- * Complete opaque-object layouts are private and are not installed.
- *
- * Descriptions/options borrow their input pointers for the duration of a call.
- * The library copies retained data. Output views borrow strings/arrays from
- * a standalone object or a result, not from the client connection.
+ * @brief Connection options, zone settings, record values and write results.
+ * @see @ref dnsp_memory, @ref dnsp_names
  */
 
 
 
-/**
- * @brief Opaque authenticated connection to one DNS server.
- *
- * Obtain with dnsp_client_open() and release with dnsp_client_close().
- * Create, use and close the connection in the same thread, without overlapping
- * calls. The private layout is not needed to use any public operation.
- */
+/** @brief Connection to one DC, opened by dnsp_client_open(). */
 typedef struct dnsp_client dnsp_client;
 
 /**
- * @brief Opaque value of one resource record, without its owner or zone name.
+ * @brief Resource record without a zone or owner name.
  *
- * A standalone record from dnsp_record_create() is mutable and owned by the
- * caller. An entry from dnsp_record_list_get() is read-only and owned by its
- * list. Inspect either kind with dnsp_record_get(); release only standalone
- * records with dnsp_record_free().
+ * Records from dnsp_record_create() are mutable. Entries returned by
+ * dnsp_record_list_get() are read-only and belong to the list.
  */
 typedef struct dnsp_record dnsp_record;
 
-/**
- * @brief Opaque, independently owned snapshot of one zone's properties.
- *
- * Obtain with dnsp_zone_query(), inspect with dnsp_zone_get_info() and
- * dnsp_zone_get_properties(), then release with dnsp_zone_free().
- * Closing the client does not invalidate this snapshot.
- * Releasing it does not delete the server zone.
- */
+/** @brief Settings for one zone, captured by dnsp_zone_query(). */
 typedef struct dnsp_zone dnsp_zone;
 
-/**
- * @brief Opaque, independently owned list of zone summaries.
- *
- * Obtain with dnsp_zones_list(). Use dnsp_zone_list_count() and
- * dnsp_zone_list_get() to inspect it, then dnsp_zone_list_free() to release it.
- * Entry views borrow storage from this list, not from the client connection.
- */
+/** @brief Zone summaries from dnsp_zones_list(). */
 typedef struct dnsp_zone_list dnsp_zone_list;
 
-/**
- * @brief Opaque snapshot of the immediate children of one DNS-tree node.
- *
- * Obtain with dnsp_nodes_list(). Use dnsp_node_list_count() and
- * dnsp_node_list_get() to inspect it, then dnsp_node_list_free() to release it.
- * The list survives client close; its borrowed names expire with the list.
- */
+/** @brief Immediate children of one node, returned by dnsp_nodes_list(). */
 typedef struct dnsp_node_list dnsp_node_list;
 
-/**
- * @brief Opaque snapshot of one owner's resource records.
- *
- * Obtain with dnsp_records_list(). Use dnsp_record_list_count() and
- * dnsp_record_list_get() to access read-only entries, then
- * dnsp_record_list_free() to release the list and its entries together.
- * The list survives client close. Do not allocate it by value or access fields.
- */
+/** @brief Records at one owner, returned by dnsp_records_list(). */
 typedef struct dnsp_record_list dnsp_record_list;
 
 
 
 /* Connection and authentication. */
 
-/** Authentication selector for dnsp_client_options; zero is not a valid method. */
+/** @brief Required authentication method. */
 typedef uint32_t dnsp_auth_type;
 
-/** Supported authentication methods; the caller must select one explicitly. */
+/** Values of dnsp_client_options::auth_type. */
 enum {
-    DNSP_AUTH_KERBEROS = 1, /**< Kerberos using an explicit credential cache. */
-    DNSP_AUTH_NTLM = 2      /**< NTLM using the supplied username, domain and password. */
+    DNSP_AUTH_KERBEROS = 1, /**< Kerberos with an explicit credential cache. */
+    DNSP_AUTH_NTLM = 2      /**< NTLM with an account name and password. */
 };
 
-/** Caller-owned Kerberos authentication description for dnsp_client_open(). */
+/** @brief Kerberos credentials for dnsp_client_open(). */
 typedef struct dnsp_kerberos_auth {
-    /** Required explicit cache identifier, e.g. FILE:/path/to/cache.
-     * dnsp_client_close frees the library-owned struct dnsp_client, not this
-     * caller-owned dnsp_kerberos_auth description. The Kerberos credential
-     * cache identified by ccache_name also remains owned by the application:
-     * closing the client must not destroy that cache or remove its tickets.
+    /** Name of an existing application-owned cache, e.g. `FILE:/path/to/cache`.
+     * Closing the client preserves the cache and its tickets.
      */
     const char *ccache_name;
 } dnsp_kerberos_auth;
 
-/** Caller-owned NTLM authentication description; strings are borrowed during open. */
+/** @brief NTLM credentials for dnsp_client_open(). */
 typedef struct dnsp_ntlm_auth {
-    const char *username; /**< Required nonempty account name. */
-    const char *domain;   /**< Account domain; NULL selects an empty domain. */
+    const char *username; /**< Nonempty account name. */
+    const char *domain;   /**< Account domain, or `NULL` for an empty domain. */
 
-    /** Required password; may be empty. Never include it in diagnostics or logs. */
+    /** May be empty but must not be `NULL`. Passwords must not appear in logs. */
     const char *password;
 } dnsp_ntlm_auth;
 
-/** Connect/open input. No implicit Kerberos-to-NTLM fallback. */
+/** @brief Server, credentials and timeouts for dnsp_client_open(). */
 typedef struct dnsp_client_options {
-    /** Required DC hostname or address, not an RPC binding or URL.
-     * Prefer its DNS hostname for Kerberos service identification.
+    /** DC hostname or IP address, not a URL or RPC binding.
+     * Kerberos service identification relies on the DC's DNS hostname.
      */
     const char *server;
 
-    dnsp_auth_type auth_type; /**< Required method selecting the active auth member. */
+    dnsp_auth_type auth_type; /**< Selects the active member of `auth`. */
     union {
         dnsp_kerberos_auth kerberos; /**< Parameters for DNSP_AUTH_KERBEROS. */
         dnsp_ntlm_auth ntlm;         /**< Parameters for DNSP_AUTH_NTLM. */
-    } auth; /**< Caller-owned parameters for exactly the selected authentication method. */
+    } auth; /**< Credentials for the selected method. */
 
-    /** Connection deadline in milliseconds; zero selects 30000.
-     * Blocking DNS/GSS library work can delay observing this deadline.
+    /** Connection timeout in milliseconds; 0 selects 30 seconds.
+     * Blocking DNS or GSS calls can delay timeout detection.
      */
     uint32_t connect_timeout_ms;
 
-    /** Timeout per RPC in milliseconds; zero selects 30000.
-     * This is not a total deadline for a multi-step compound operation.
-     */
+    /** Timeout per RPC in milliseconds; 0 selects 30 seconds. */
     uint32_t request_timeout_ms;
 } dnsp_client_options;
 
@@ -137,10 +94,10 @@ typedef struct dnsp_client_options {
 
 /* Zones and DNS-tree navigation. */
 
-/** Zone classification returned by the server, not a zone-creation capability. */
+/** @brief Zone type reported by the DC. */
 typedef uint32_t dnsp_zone_type;
 
-/** Reported zone types; creation through this API supports primary AD-integrated zones. */
+/** Values of dnsp_zone_info::type. */
 enum {
     DNSP_ZONE_TYPE_UNKNOWN = 0,        /**< Unrecognized or unavailable zone type. */
     DNSP_ZONE_TYPE_PRIMARY = 1,        /**< Primary zone. */
@@ -151,65 +108,68 @@ enum {
     DNSP_ZONE_TYPE_SECONDARY_CACHE = 6 /**< Secondary-cache zone. */
 };
 
-/** AD directory-partition scope of a zone. */
+/** @brief AD directory partition holding a zone. */
 typedef uint32_t dnsp_zone_scope;
 
-/** Reported partition scopes and the supported zone-creation scope selectors. */
+/** Values of dnsp_zone_info::scope. */
 enum {
-    DNSP_ZONE_SCOPE_UNKNOWN = 0, /**< Unavailable scope; selects DOMAIN when creating. */
+    DNSP_ZONE_SCOPE_UNKNOWN = 0, /**< Scope unavailable. */
     DNSP_ZONE_SCOPE_DOMAIN = 1,  /**< Default domain DNS directory partition. */
     DNSP_ZONE_SCOPE_FOREST = 2,  /**< Default forest DNS directory partition. */
-    DNSP_ZONE_SCOPE_CUSTOM = 3   /**< Other reported partition; not a creation selector. */
+    DNSP_ZONE_SCOPE_CUSTOM = 3   /**< Custom partition; unavailable for zone creation. */
 };
 
-/** Zone policy for accepting DNS dynamic updates, not an update protocol API. */
+/** @brief Policy for accepting dynamic DNS updates. */
 typedef uint32_t dnsp_zone_update_mode;
 
-/** Reported update policies and the selectors accepted when creating a zone. */
+/** Values of dnsp_zone_info::update_mode. */
 enum {
-    DNSP_ZONE_UPDATES_UNKNOWN = 0,  /**< Unavailable policy; selects SECURE when creating. */
-    DNSP_ZONE_UPDATES_SECURE = 1,   /**< Allow secure dynamic updates only. */
-    DNSP_ZONE_UPDATES_DISABLED = 2, /**< Do not allow dynamic updates. */
-    DNSP_ZONE_UPDATES_UNSECURE = 3  /**< Allow nonsecure as well as secure dynamic updates. */
+    DNSP_ZONE_UPDATES_UNKNOWN = 0,  /**< Policy unavailable. */
+    DNSP_ZONE_UPDATES_SECURE = 1,   /**< Secure updates only. */
+    DNSP_ZONE_UPDATES_DISABLED = 2, /**< Dynamic updates disabled. */
+    DNSP_ZONE_UPDATES_UNSECURE = 3  /**< Secure and nonsecure updates. */
 };
 
-/** Read-only zone view, borrowed from a zone or zone-list result.
- * Predicates are 0/1, not Samba bitmasks. Listing zone types does not promise
- * creation of secondary/stub/etc. zones.
+/**
+ * @brief Basic zone settings from a list or a detailed query.
+ *
+ * dnsp_zones_list() derives the update policy from enumeration flags.
+ * dnsp_zone_query() reads it directly from the ZoneInfo response.
+ * The `is_` fields are booleans (0 or 1).
  */
 typedef struct dnsp_zone_info {
-    const char *name;                   /**< Borrowed lowercase name without a final dot, or ".". */
-    dnsp_zone_type type;                /**< Reported zone classification. */
-    dnsp_zone_scope scope;              /**< Reported AD partition scope, or UNKNOWN. */
-    dnsp_zone_update_mode update_mode;  /**< Dynamic-update policy; query for detailed properties. */
+    const char *name;                   /**< Lowercase zone name; only the root retains its final dot. */
+    dnsp_zone_type type;                /**< Zone classification. */
+    dnsp_zone_scope scope;              /**< Directory partition scope. */
+    dnsp_zone_update_mode update_mode;  /**< Dynamic update policy. */
 
-    /** Borrowed actual directory-partition FQDN, or NULL when unavailable. */
+    /** Fully qualified directory partition name, or `NULL` if unavailable. */
     const char *directory_partition;
 
-    /** Borrowed zone distinguished name, or NULL; absent from list summaries. */
+    /** Zone distinguished name, or `NULL` in list summaries and when unavailable. */
     const char *directory_dn;
 
-    uint8_t is_reverse;       /**< 1 for a reverse zone, 0 otherwise. */
-    uint8_t is_ds_integrated; /**< 1 when reported as AD-integrated, 0 otherwise. */
-    uint8_t is_read_only;     /**< 1 when reported as read-only, 0 otherwise. */
-    uint8_t is_paused;        /**< 1 when reported as paused, 0 otherwise. */
-    uint8_t is_shutdown;      /**< 1 when reported as shut down, 0 otherwise. */
+    uint8_t is_reverse;       /**< Reverse lookup zone. */
+    uint8_t is_ds_integrated; /**< Stored in Active Directory. */
+    uint8_t is_read_only;     /**< Read-only on this DC. */
+    uint8_t is_paused;        /**< Zone service is paused. */
+    uint8_t is_shutdown;      /**< Zone service has stopped. */
 } dnsp_zone_info;
 
-/** Borrowed, ordered list of numeric IPv4/IPv6 address strings.
- * Both the array and strings belong to the enclosing zone snapshot.
- * A NULL RPC list and an empty RPC list both become count == 0, addresses == NULL.
- * These are IP addresses, not socket endpoints; ports and scope IDs are not exposed.
+/**
+ * @brief IPv4 and IPv6 addresses in server order, without ports or scope IDs.
+ *
+ * Missing and empty lists both have `count == 0` and `addresses == NULL`.
  */
 typedef struct dnsp_address_list {
-    size_t count;                  /**< Number of addresses, possibly zero. */
-    const char *const *addresses;   /**< Read-only array of count NUL-terminated addresses, or NULL. */
+    size_t count;                  /**< Number of addresses. */
+    const char *const *addresses;   /**< Numeric address strings. */
 } dnsp_address_list;
 
-/** Reported zone-transfer policy; does not enable zone transfers through this API. */
+/** @brief Servers permitted to request a zone transfer. */
 typedef uint32_t dnsp_zone_transfer_policy;
 
-/** Normalized transfer policies, independent of Samba enumeration values. */
+/** Values of dnsp_zone_transfer::policy. */
 enum {
     DNSP_ZONE_TRANSFER_UNKNOWN = 0,   /**< Unrecognized server policy. */
     DNSP_ZONE_TRANSFER_ANY = 1,       /**< Transfer requests from any server are allowed. */
@@ -218,20 +178,18 @@ enum {
     DNSP_ZONE_TRANSFER_DISABLED = 4   /**< No zone transfers are allowed. */
 };
 
-/** Reported policy for notifying secondary servers of zone changes. */
+/** @brief Recipients of zone change notifications. */
 typedef uint32_t dnsp_zone_notify_policy;
 
-/** Normalized notification policies, independent of Samba enumeration values. */
+/** Values of dnsp_zone_transfer::notify_policy. */
 enum {
     DNSP_ZONE_NOTIFY_UNKNOWN = 0,         /**< Unrecognized server policy. */
     DNSP_ZONE_NOTIFY_DISABLED = 1,        /**< Notifications disabled. */
-    DNSP_ZONE_NOTIFY_ALL_SECONDARIES = 2, /**< Notify all secondary servers. */
-    DNSP_ZONE_NOTIFY_LIST_ONLY = 3        /**< Notify only the notify_servers list. */
+    DNSP_ZONE_NOTIFY_ALL_SECONDARIES = 2, /**< All secondary servers. */
+    DNSP_ZONE_NOTIFY_LIST_ONLY = 3        /**< Only servers in `notify_servers`. */
 };
 
-/** Known bits of dnsp_zone_properties.directory_partition_flags.
- * Values follow MS-DNSP DNS_RPC_DP_FLAGS; unknown server bits are retained.
- */
+/** Known MS-DNSP bits in dnsp_zone_properties::directory_partition_flags. */
 enum {
     DNSP_DP_AUTOCREATED = 0x00000001,    /**< Automatically created partition. */
     DNSP_DP_LEGACY = 0x00000002,         /**< Legacy DNS storage. */
@@ -241,46 +199,47 @@ enum {
     DNSP_DP_DELETED = 0x00000020         /**< Partition marked for deletion. */
 };
 
-/** Read-only aging/scavenging parameters; no aging configuration API is implied. */
+/** @brief Record aging and scavenging settings. */
 typedef struct dnsp_zone_aging {
-    uint8_t enabled;                        /**< 0/1 server-reported aging state. */
+    uint8_t enabled;                        /**< 1 if aging is enabled. */
     uint32_t no_refresh_interval_hours;     /**< Interval before a record timestamp may be refreshed. */
-    uint32_t refresh_interval_hours;        /**< Refresh interval before records become eligible for scavenging. */
-    uint32_t available_for_scavenge_time_hours; /**< Raw dwAvailForScavengeTime, in hours; no epoch conversion. */
+    uint32_t refresh_interval_hours;        /**< Refresh window before a record becomes stale. */
+    uint32_t available_for_scavenge_time_hours; /**< Raw `dwAvailForScavengeTime` in hours. */
 
     dnsp_address_list scavenge_servers;     /**< Servers allowed to scavenge; empty means unrestricted. */
 } dnsp_zone_aging;
 
-/** Read-only zone-transfer sources, destinations and notification policy. */
+/** @brief Zone transfer and notification settings. */
 typedef struct dnsp_zone_transfer {
-    dnsp_zone_transfer_policy policy;       /**< Normalized secondary-security policy. */
-    dnsp_zone_notify_policy notify_policy;  /**< Normalized change-notification policy. */
+    dnsp_zone_transfer_policy policy;       /**< Transfer permissions. */
+    dnsp_zone_notify_policy notify_policy;  /**< Notification recipients. */
 
-    dnsp_address_list masters;              /**< Reported upstream/master addresses. */
-    dnsp_address_list secondaries;          /**< Addresses permitted by LIST_ONLY transfer policy. */
-    dnsp_address_list notify_servers;       /**< Addresses selected by LIST_ONLY notification policy. */
+    dnsp_address_list masters;              /**< Upstream name servers. */
+    dnsp_address_list secondaries;          /**< Allowed servers for DNSP_ZONE_TRANSFER_LIST_ONLY. */
+    dnsp_address_list notify_servers;       /**< Recipients for DNSP_ZONE_NOTIFY_LIST_ONLY. */
     dnsp_address_list local_masters;        /**< Local override of the directory's master list. */
 } dnsp_zone_transfer;
 
-/** Read-only forwarder-zone parameters; meaningful for forwarder zones only. */
+/** @brief Settings specific to forwarder zones. */
 typedef struct dnsp_zone_forwarding {
-    uint32_t timeout_seconds; /**< Wait for a forwarded query before fallback. */
-    uint8_t is_slave;         /**< 0/1: do not fall back to recursion after forwarders fail. */
+    uint32_t timeout_seconds; /**< Forwarder response timeout in seconds. */
+    uint8_t is_slave;         /**< 1 disables recursive fallback if forwarding fails. */
 } dnsp_zone_forwarding;
 
-/** Zone storage and legacy-lookup flags as reported by the server. */
+/** @brief Zone storage and legacy name lookups. */
 typedef struct dnsp_zone_storage {
-    const char *data_file; /**< Borrowed zone-file name, or NULL when not file-backed. */
+    const char *data_file; /**< Zone file name, or `NULL` for a zone without a file. */
 
-    uint8_t is_auto_created; /**< 0/1: zone automatically created by the DNS server. */
-    uint8_t uses_wins;       /**< 0/1: WINS lookup enabled. */
-    uint8_t uses_nbstat;     /**< 0/1: WINS-R/NetBIOS reverse lookup enabled. */
+    uint8_t is_auto_created; /**< 1 if the DNS server created the zone automatically. */
+    uint8_t uses_wins;       /**< 1 if WINS lookup is enabled. */
+    uint8_t uses_nbstat;     /**< 1 if WINS-R (NetBIOS reverse lookup) is enabled. */
 } dnsp_zone_storage;
 
-/** Additional read-only server state.
- * Transfer times are unconverted MS-DNSP DWORD values, not time_t. They can be
- * zero/not applicable, for example on a primary zone. Do not treat them as
- * resource-record aging timestamps or infer that a transfer API is supported.
+/**
+ * @brief Zone loading and transfer status.
+ *
+ * Transfer times are raw MS-DNSP DWORDs, distinct from `time_t` and record
+ * aging timestamps. They may be zero on a primary zone.
  */
 typedef struct dnsp_zone_status {
     uint32_t last_successful_soa_check; /**< Raw dwLastSuccessfulSoaCheck. */
@@ -288,14 +247,14 @@ typedef struct dnsp_zone_status {
     uint32_t last_transfer_attempt;     /**< Raw dwLastXfrAttempt. */
     uint32_t last_transfer_result;      /**< Raw server/Win32 status dwLastXfrResult; zero means success. */
 
-    uint8_t is_queued_for_background_load; /**< 0/1: queued for background loading. */
-    uint8_t is_background_loading;         /**< 0/1: background loading in progress. */
+    uint8_t is_queued_for_background_load; /**< 1 while waiting for a background load. */
+    uint8_t is_background_loading;         /**< 1 while loading in the background. */
 } dnsp_zone_status;
 
-/** Additional properties from the same ZoneInfo response as dnsp_zone_info.
- * Obtain with dnsp_zone_get_properties(). This is a borrowed snapshot, not an
- * input for configuring the zone. All pointers expire with dnsp_zone_free().
- * Fields not applicable to the reported zone type retain the server's values.
+/**
+ * @brief Read-only settings from dnsp_zone_get_properties().
+ *
+ * Fields that do not apply to the zone type retain the server's values.
  */
 typedef struct dnsp_zone_properties {
     uint32_t rpc_structure_version;     /**< Server's ZoneInfo structure version, not its Samba version. */
@@ -308,49 +267,38 @@ typedef struct dnsp_zone_properties {
     dnsp_zone_status status;           /**< Loading/transfer state. */
 } dnsp_zone_properties;
 
-/** Create a primary AD-integrated zone.
- * Defaults: domain scope, secure updates, aging disabled.
- * UNKNOWN (zero) scope/update mode selects the respective creation default.
- * Explicit creation scopes are DOMAIN/FOREST; CUSTOM is read-only metadata.
- * Direction follows the zone name (including in-addr.arpa/ip6.arpa).
- * DNS names use ASCII presentation; encode international names as IDNA A-labels.
- */
+/** @brief Options for dnsp_zone_create(). */
 typedef struct dnsp_zone_create_options {
-    const char *name;                  /**< Required zone name; suffix determines forward/reverse direction. */
-    dnsp_zone_scope scope;             /**< DOMAIN or FOREST; UNKNOWN selects DOMAIN. */
-    dnsp_zone_update_mode update_mode; /**< Update policy; UNKNOWN selects SECURE. */
+    const char *name;                  /**< The zone name determines whether lookups are forward or reverse. */
+    dnsp_zone_scope scope;             /**< DOMAIN or FOREST; zero selects @ref DNSP_ZONE_SCOPE_DOMAIN. */
+    dnsp_zone_update_mode update_mode; /**< Update policy; zero selects @ref DNSP_ZONE_UPDATES_SECURE. */
 } dnsp_zone_create_options;
 
 
 
-/** A child-name view owned by a node-list result.
- * A tree node can have children without having records of its own.
- * Names are relative to the zone, not to the currently enumerated parent.
- * Counts describe the selected authoritative-data view, not a recursive total.
- * No separate empty-node creation is provided.
- */
+/** @brief One child from dnsp_nodes_list(). Counts cover authoritative data only. */
 typedef struct dnsp_node_info {
-    /** Borrowed name relative to the whole zone, e.g. "_ldap._tcp". */
+    /** Name relative to the zone, such as `_ldap._tcp` under `_tcp`. */
     const char *name;
 
-    uint32_t record_count; /**< Number of the node's own returned resource records. */
-    uint32_t child_count;  /**< Server-reported number of immediate child nodes. */
+    uint32_t record_count; /**< Records at this node alone. */
+    uint32_t child_count;  /**< Number of immediate children. */
 } dnsp_node_info;
 
 
 
 /* Resource record values. */
 
-/** DNS resource-record type number. DNSP_TYPE_ALL is a read filter only. */
+/** @brief DNS resource record type or query filter. */
 typedef uint16_t dnsp_record_type;
 
-/** Supported RR types; values follow the DNS type-number assignments. */
+/** Record types use their DNS type numbers. */
 enum {
-    DNSP_TYPE_ALL = 0,   /**< Read all returned types; not a valid local RR type. */
+    DNSP_TYPE_ALL = 0,   /**< All types. Only valid as a read filter. */
     DNSP_TYPE_A = 1,     /**< IPv4 address. */
-    DNSP_TYPE_NS = 2,    /**< Name server; server editing is not supported. */
+    DNSP_TYPE_NS = 2,    /**< Name server (read-only on the DC). */
     DNSP_TYPE_CNAME = 5, /**< Canonical-name alias. */
-    DNSP_TYPE_SOA = 6,   /**< Start of authority; server editing is not supported. */
+    DNSP_TYPE_SOA = 6,   /**< Start of authority (read-only on the DC). */
     DNSP_TYPE_PTR = 12,  /**< Domain-name pointer, commonly used for reverse DNS. */
     DNSP_TYPE_MX = 15,   /**< Mail exchanger and preference. */
     DNSP_TYPE_TXT = 16,  /**< One RR containing ordered character-string parts. */
@@ -358,109 +306,98 @@ enum {
     DNSP_TYPE_SRV = 33   /**< Service location, priority, weight and port. */
 };
 
-/** Textual numeric address, not a hostname; shared by A and AAAA. */
+/** @brief Address of an A or AAAA record. */
 typedef struct dnsp_ip_data {
-    /** Required NUL-terminated numeric address; family follows the RR type.
-     * Hostnames are not accepted. Output uses normalized address text.
-     */
+    /** Numeric IPv4 (A) or IPv6 (AAAA) address. Output uses normalized text. */
     const char *address;
 } dnsp_ip_data;
 
-/** Shared by CNAME, PTR and NS (NS server writes are currently stubbed).
- * Target is absolute, with or without a trailing dot; never zone-expanded.
- */
+/** @brief Target of a CNAME, PTR or NS record. */
 typedef struct dnsp_name_data {
-    /** Required absolute DNS target; output includes its final dot.
-     * Input accepts an optional final dot and is never expanded with the zone.
-     */
+    /** Absolute @ref dnsp_names "DNS target". */
     const char *target;
 } dnsp_name_data;
 
-/** MX data: preference and an absolute mail-exchanger name. */
+/** @brief Mail exchanger (MX). */
 typedef struct dnsp_mx_data {
-    uint16_t preference; /**< Preference value; lower numbers are preferred. */
+    uint16_t preference; /**< Lower values take precedence. */
 
-    /** Required absolute exchanger name; follows dnsp_name_data target rules. */
+    /** Absolute name of the mail server. */
     const char *exchange;
 } dnsp_mx_data;
 
-/** SRV data: selection parameters, service port and an absolute target name. */
+/** @brief SRV service endpoint. */
 typedef struct dnsp_srv_data {
-    uint16_t priority; /**< Priority value; lower numbers are preferred. */
-    uint16_t weight;   /**< Relative selection weight among records of equal priority. */
-    uint16_t port;     /**< Numeric service port, not a service-name lookup. */
+    uint16_t priority; /**< Lower values take precedence. */
+    uint16_t weight;   /**< Relative weight among targets of equal priority. */
+    uint16_t port;     /**< Service port. */
 
-    /** Required absolute target name; follows dnsp_name_data target rules. */
+    /** Absolute name of the host providing the service. */
     const char *target;
 } dnsp_srv_data;
 
-/** One TXT character-string; length is in bytes, not Unicode characters.
- * Data is length-delimited, not necessarily NUL-terminated. Each part is at
- * most 255 bytes; 1..255 parts per RR. Embedded NUL is rejected because the
- * Samba conversion path represents each part as a C string.
+/**
+ * @brief One length-delimited part of a TXT record.
+ *
+ * Neither NUL termination nor UTF-8 encoding is required. Embedded NUL
+ * bytes are invalid because Samba represents each part as a C string.
  */
 typedef struct dnsp_txt_string {
-    /** Bytes of this part; input may be NULL only when length is zero.
-     * No NUL terminator is required and the bytes need not be UTF-8.
-     */
+    /** May be `NULL` only for an empty part. */
     const char *data;
-    size_t length; /**< Number of bytes to read from data, from 0 through 255. */
+    size_t length; /**< Part length in bytes (0 to 255). */
 } dnsp_txt_string;
 
-/** Ordered strings making up ONE TXT RR, not a list of TXT records. */
+/** @brief Ordered parts of a single TXT record. */
 typedef struct dnsp_txt_data {
-    size_t count;                   /**< Number of parts in this RR, from 1 through 255. */
-    const dnsp_txt_string *strings; /**< Required array of count parts, in their original order. */
+    size_t count;                   /**< Number of parts (1 to 255). */
+    const dnsp_txt_string *strings; /**< Part boundaries and order are preserved. */
 } dnsp_txt_data;
 
-/** SOA data; server writes are currently stubbed. Timers/TTL are in seconds.
- * Administrator is a DNS mailbox name, not a literal user@example.org address.
+/**
+ * @brief SOA authority and timing parameters. All intervals are in seconds.
+ *
+ * The mailbox `hostmaster@example.org` has the DNS form `hostmaster.example.org.`.
  */
 typedef struct dnsp_soa_data {
-    const char *primary_server; /**< Required absolute name of the primary name server. */
-    const char *administrator;  /**< Required absolute DNS mailbox name, not a literal email address. */
+    const char *primary_server; /**< Absolute name of the primary name server. */
+    const char *administrator;  /**< Administrator's mailbox in DNS notation. */
 
-    uint32_t serial;              /**< Zone's SOA serial number. */
-    uint32_t refresh_seconds;     /**< Secondary-server refresh interval, in seconds. */
-    uint32_t retry_seconds;       /**< Retry interval after a failed refresh, in seconds. */
-    uint32_t expire_seconds;      /**< Expiration interval for secondary zone data, in seconds. */
-    uint32_t minimum_ttl_seconds; /**< SOA minimum/negative-cache TTL, distinct from the RR TTL. */
+    uint32_t serial;              /**< Zone serial number. */
+    uint32_t refresh_seconds;     /**< Interval between update checks by secondaries. */
+    uint32_t retry_seconds;       /**< Delay after a failed refresh. */
+    uint32_t expire_seconds;      /**< Maximum time a secondary may serve unrefreshed data. */
+    uint32_t minimum_ttl_seconds; /**< Negative caching TTL, distinct from the SOA record's TTL. */
 } dnsp_soa_data;
 
-/** RR payload selected by dnsp_record_view.type; pointers follow the view's lifetime. */
+/** @brief Record data selected by dnsp_record_view::type. */
 typedef union dnsp_record_data {
-    dnsp_ip_data a;        /**< Payload for DNSP_TYPE_A. */
-    dnsp_ip_data aaaa;     /**< Payload for DNSP_TYPE_AAAA. */
-    dnsp_name_data cname;  /**< Payload for DNSP_TYPE_CNAME. */
-    dnsp_name_data ptr;    /**< Payload for DNSP_TYPE_PTR. */
-    dnsp_name_data ns;     /**< Payload for DNSP_TYPE_NS; read-only on the server. */
-    dnsp_mx_data mx;       /**< Payload for DNSP_TYPE_MX. */
-    dnsp_srv_data srv;     /**< Payload for DNSP_TYPE_SRV. */
-    dnsp_txt_data txt;     /**< Payload for DNSP_TYPE_TXT. */
-    dnsp_soa_data soa;     /**< Payload for DNSP_TYPE_SOA; read-only on the server. */
+    dnsp_ip_data a;        /**< IPv4 address. */
+    dnsp_ip_data aaaa;     /**< IPv6 address. */
+    dnsp_name_data cname;  /**< Canonical name. */
+    dnsp_name_data ptr;    /**< PTR target. */
+    dnsp_name_data ns;     /**< Authoritative name server. */
+    dnsp_mx_data mx;       /**< Mail exchanger and preference. */
+    dnsp_srv_data srv;     /**< Service target, port and selection parameters. */
+    dnsp_txt_data txt;     /**< Ordered text strings. */
+    dnsp_soa_data soa;     /**< Zone authority and timers. */
 } dnsp_record_data;
 
-/** Non-owning RR value view; type selects the union member.
- * Server metadata is inspected separately with dnsp_record_get_metadata().
- * Owner/zone are supplied separately to server operations. MX/SRV/SOA names
- * are absolute, just like dnsp_name_data.target. ttl_seconds is the RR TTL,
- * distinct from SOA's minimum_ttl_seconds.
+/**
+ * @brief Record value shared by local edits and server reads.
  *
- * As create/set input, the view borrows caller-supplied strings and arrays;
- * the record deep-copies them. As get output, it borrows read-only data from
- * the source record, valid until its owner is freed or successfully replaced.
- * A failed set preserves the old value and its views; self-view set is allowed.
- * Copying this struct alone does not copy pointed-to data. The view itself
- * has no allocation/free function and does not extend the owner's lifetime.
+ * dnsp_record_create() and dnsp_record_set() copy the value. dnsp_record_get()
+ * returns a @ref dnsp_memory "borrowed view". dnsp_record_get_metadata()
+ * returns the server flags and aging timestamp separately.
  */
 typedef struct dnsp_record_view {
-    dnsp_record_type type; /**< RR type selecting the active data member; not DNSP_TYPE_ALL. */
-    uint32_t ttl_seconds;  /**< RR time to live in seconds; zero is a value, not a default selector. */
+    dnsp_record_type type; /**< Record type, excluding DNSP_TYPE_ALL. */
+    uint32_t ttl_seconds;  /**< Time to live in seconds. Zero is a valid TTL. */
 
-    dnsp_record_data data; /**< Non-owning payload for the selected type. */
+    dnsp_record_data data; /**< `type` selects the active member, e.g. `data.mx` for DNSP_TYPE_MX. */
 } dnsp_record_view;
 
-/** Mask of the MS-DNSP record rank in dnsp_record_metadata.flags. */
+/** Mask for the low-byte rank in dnsp_record_metadata::flags. */
 #define DNSP_RECORD_RANK_MASK UINT32_C(0x000000ff)
 /** Rank of an authoritative-zone record. */
 #define DNSP_RECORD_RANK_ZONE UINT32_C(0x000000f0)
@@ -479,73 +416,63 @@ typedef struct dnsp_record_view {
 /** MS-DNSP flag indicating cached data. */
 #define DNSP_RECORD_FLAG_CACHE_DATA UINT32_C(0x80000000)
 
-/** Read-only server metadata, separate from a record's writable value.
- * Obtain with dnsp_record_get_metadata(). Check available before interpreting
- * flags/timestamp: a local record has no observed server metadata. Unknown
- * flags are retained. The RPC header's dwSerial is intentionally not exposed;
- * MS-DNSP requires it to be ignored (unrelated to dnsp_soa_data.serial).
+/**
+ * @brief Server metadata observed when the record was read.
+ *
+ * `flags` and `timestamp` are meaningful only when `available` is 1.
+ * Both are zero for local records. Writes omit metadata. The RPC header's
+ * `dwSerial` is ignored, unlike dnsp_soa_data::serial.
  */
 typedef struct dnsp_record_metadata {
-    uint8_t available; /**< 1 for a decoded server record; 0 for a local value. */
+    uint8_t available; /**< 1 for a server record, 0 for a local value. */
 
-    uint32_t flags;     /**< Raw dwFlags: low-byte rank plus MS-DNSP flags; zero if unavailable. */
-    uint32_t timestamp; /**< Raw dwTimeStamp: UTC hours since 1601-01-01; zero means static only if available. */
+    uint32_t flags;     /**< Raw `dwFlags` including unknown bits; rank is `flags & DNSP_RECORD_RANK_MASK`. */
+    uint32_t timestamp; /**< UTC hours since 1601-01-01; zero on a server record means static. */
 } dnsp_record_metadata;
 
 
 
 /* Compound requests and their named write-step results. */
 
-/** Create A/AAAA plus PTR. Both zones must exist on the selected DC.
- * reverse_zone_name == NULL requests most-specific existing zone selection.
- * Special classless delegations are not promised. PTR gets the address RR's
- * absolute owner as target and its TTL. No rollback on PTR failure.
- */
+/** @brief Address and reverse lookup pair for dnsp_address_ptr_create(). */
 typedef struct dnsp_address_ptr_request {
-    const char *zone_name;               /**< Required existing zone for the A/AAAA record. */
-    const char *owner_name;              /**< Required address owner: "@", relative name or in-zone FQDN. */
-    const dnsp_record *address_record;   /**< Borrowed A/AAAA record providing the address and TTL. */
-    const char *reverse_zone_name;       /**< Existing reverse zone; NULL selects the most specific match. */
+    const char *zone_name;               /**< Zone for the address record. */
+    const char *owner_name;              /**< @ref dnsp_names "Owner" of the address and target of the PTR. */
+    const dnsp_record *address_record;   /**< A or AAAA record supplying the address and TTL. */
+    /** Reverse zone containing the reversed address. `NULL` selects the most
+     * specific existing match on this DC. An empty string is invalid.
+     */
+    const char *reverse_zone_name;
 } dnsp_address_ptr_request;
 
-/** Per-step report for dnsp_address_ptr_create(); contains no owned pointers.
- * Inspect each state and error, including on partial or uncertain completion.
- * No allocation or release is needed for the report itself.
- */
+/** @brief Write results for dnsp_address_ptr_create(). */
 typedef struct dnsp_address_ptr_result {
-    dnsp_step_result address; /**< Create the A/AAAA record. */
-    dnsp_step_result ptr;     /**< Create the corresponding PTR record. */
+    dnsp_step_result address; /**< Address record creation. */
+    dnsp_step_result ptr;     /**< Reverse record creation. */
 } dnsp_address_ptr_result;
 
 
 
-/** Rename ONE RR in one zone, not other RRs or a subtree. No PTR rewrite. */
+/** @brief Source and destination for dnsp_record_rename(). */
 typedef struct dnsp_record_rename_request {
-    const char *zone_name;       /**< Required existing zone containing both owners. */
-    const char *old_owner_name;  /**< Required current owner using the public owner-name rules. */
-    const char *new_owner_name;  /**< Required different destination owner, after normalization. */
-    const dnsp_record *record;  /**< Borrowed RR whose type/data and TTL are added at the new owner. */
+    const char *zone_name;       /**< Zone containing both owners. */
+    const char *old_owner_name;  /**< Current @ref dnsp_names "owner". */
+    const char *new_owner_name;  /**< Must differ from the old owner after normalization. */
+    const dnsp_record *record;  /**< Record to move, including the desired TTL. */
 } dnsp_record_rename_request;
 
-/** Per-step report for dnsp_record_rename(); contains no owned pointers.
- * A confirmed add is not rolled back if the following deletion fails.
- * No allocation or release is needed for the report itself.
- */
+/** @brief Write results for dnsp_record_rename(). */
 typedef struct dnsp_record_rename_result {
-    dnsp_step_result add_new;    /**< Add the RR under its new owner name. */
-    dnsp_step_result delete_old; /**< Delete the RR under its old owner name. */
+    dnsp_step_result add_new;    /**< Addition at the new owner. */
+    dnsp_step_result delete_old; /**< Removal from the old owner. */
 } dnsp_record_rename_result;
 
 
 
-/** Per-step report for dnsp_zone_create(); contains no owned pointers.
- * Zone creation and update-policy configuration may be separate RPC writes.
- * A created zone is not automatically deleted if configuration fails.
- * No allocation or release is needed for the report itself.
- */
+/** @brief Write results for dnsp_zone_create(). */
 typedef struct dnsp_zone_create_result {
-    dnsp_step_result create;            /**< Create the AD-integrated zone. */
-    dnsp_step_result configure_updates; /**< Set its dynamic-update mode. */
+    dnsp_step_result create;            /**< Zone creation. */
+    dnsp_step_result configure_updates; /**< Dynamic update policy change. */
 } dnsp_zone_create_result;
 
 #endif /* LIBDNSP_TYPES_H */
