@@ -22,8 +22,13 @@ int main()
 
         // The view is borrowed. set() copies the replacement first, so passing
         // this record's own view is safe. Obtain a NEW view after set().
-        auto replacement = original.view();
+        const auto current = original.view();
+        auto replacement = current;
         replacement.ttl_seconds = 600;
+        if (!dnsp_record_view_equal(&current, &replacement, true) &&
+            dnsp_record_view_equal(&current, &replacement, false)) {
+            std::cout << "Only the TTL changed\n";
+        }
         original.set(replacement);
         print_record(std::cout, original);    // TTL 600.
         print_record(std::cout, independent); // TTL is still 300.

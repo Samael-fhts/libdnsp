@@ -110,6 +110,8 @@
  * requires a fresh read of the affected data.
  */
 
+#include <stdbool.h>
+
 #include <libdnsp/error.h>
 #include <libdnsp/types.h>
 
@@ -374,6 +376,24 @@ void dnsp_record_set(dnsp_record *record,
 void dnsp_record_get(const dnsp_record *record,
                       dnsp_record_view *out_view,
                       dnsp_error *error);
+
+/**
+ * @brief Compares record type, RDATA and optionally the record TTL.
+ *
+ * DNS names ignore ASCII case and the optional final dot. IP addresses
+ * compare by numeric value. TXT parts must match in order, length and bytes.
+ * The SOA minimum TTL is part of RDATA and always participates.
+ *
+ * @param[in] a First record view.
+ * @param[in] b Second record view.
+ * @param[in] compare_ttl `true` includes `ttl_seconds`; `false` ignores it
+ *     as in RFC 2136 section 1.1.1.
+ * @return `true` for matching values or two `NULL` pointers. A single `NULL`,
+ *     malformed data or an unsupported type returns `false`.
+ */
+bool dnsp_record_view_equal(const dnsp_record_view *a,
+                            const dnsp_record_view *b,
+                            bool compare_ttl);
 
 /**
  * @brief Returns the flags and timestamp observed on the server.

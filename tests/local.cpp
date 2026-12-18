@@ -148,12 +148,18 @@ static void failed_set()
 
 static void record_types()
 {
-    for (dnsp_record_type type : {DNSP_TYPE_AAAA, DNSP_TYPE_CNAME, DNSP_TYPE_PTR,
-                                  DNSP_TYPE_NS, DNSP_TYPE_MX, DNSP_TYPE_SRV, DNSP_TYPE_SOA}) {
+    const char bytes[] = {'a', 'B'};
+    const dnsp_txt_string parts[] = {{bytes, sizeof(bytes)}, {nullptr, 0}};
+
+    for (dnsp_record_type type : {DNSP_TYPE_A, DNSP_TYPE_AAAA, DNSP_TYPE_CNAME, DNSP_TYPE_PTR,
+                                  DNSP_TYPE_NS, DNSP_TYPE_MX, DNSP_TYPE_SRV, DNSP_TYPE_TXT, DNSP_TYPE_SOA}) {
         dnsp_record_view input{};
         input.type = type;
         input.ttl_seconds = 1234;
         switch (type) {
+        case DNSP_TYPE_A:
+            input.data.a.address = "192.0.2.1";
+            break;
         case DNSP_TYPE_AAAA:
             input.data.aaaa.address = "2001:DB8:0:0::1";
             break;
@@ -168,6 +174,9 @@ static void record_types()
         case DNSP_TYPE_SRV:
             input.data.srv = {10, 20, 389, "Dc.Example.Org"};
             break;
+        case DNSP_TYPE_TXT:
+            input.data.txt = {2, parts};
+            break;
         case DNSP_TYPE_SOA:
             input.data.soa = {"Ns.Example.Org", "Hostmaster.Example.Org", 42, 100, 200, 300, 400};
             break;
@@ -179,7 +188,16 @@ static void record_types()
         dnsp_record_get(record.get(), &output, &error);
         success(error);
         CHECK(output.type == type && output.ttl_seconds == 1234);
+        CHECK(dnsp_record_view_equal(&input, &output, true));
+        input.ttl_seconds = 0;
+        CHECK(!dnsp_record_view_equal(&input, &output, true));
+        CHECK(dnsp_record_view_equal(&input, &output, false));
+        CHECK(dnsp_record_view_equal(&output, &input, false));
+
         switch (type) {
+        case DNSP_TYPE_A:
+            CHECK(std::strcmp(output.data.a.address, "192.0.2.1") == 0);
+            break;
         case DNSP_TYPE_AAAA:
             CHECK(std::strcmp(output.data.aaaa.address, "2001:db8::1") == 0);
             break;
@@ -197,6 +215,9 @@ static void record_types()
             CHECK(output.data.srv.port == 389);
             CHECK(std::strcmp(output.data.srv.target, "dc.example.org.") == 0);
             break;
+        case DNSP_TYPE_TXT:
+            CHECK(output.data.txt.count == 2 && output.data.txt.strings[1].length == 0);
+            break;
         case DNSP_TYPE_SOA:
             CHECK(std::strcmp(output.data.soa.primary_server, "ns.example.org.") == 0);
             CHECK(std::strcmp(output.data.soa.administrator, "hostmaster.example.org.") == 0);
@@ -206,6 +227,105 @@ static void record_types()
             break;
         }
     }
+}
+
+static void view_equality()
+{
+    dnsp_record_view a{}, b{};
+    a.type = b.type = DNSP_TYPE_A;
+    a.data.a.address = "192.0.2.1";
+    b.data.a.address = "192.0.2.2";
+    CHECK(!dnsp_record_view_equal(&a, &b, false));
+
+    a.type = b.type = DNSP_TYPE_AAAA;
+    a.data.aaaa.address = "2001:DB8::1";
+    b.data.aaaa.address = "2001:db8::2";
+    CHECK(!dnsp_record_view_equal(&a, &b, false));
+
+    a.type = DNSP_TYPE_CNAME;
+    a.data.cname.target = "host.example.org.";
+    b.type = DNSP_TYPE_PTR;
+    b.data.ptr.target = a.data.cname.target;
+    CHECK(!dnsp_record_view_equal(&a, &b, false));
+    b.type = DNSP_TYPE_CNAME;
+    b.data.cname.target = "host.example";
+    CHECK(!dnsp_record_view_equal(&a, &b, true));
+
+    a.type = b.type = DNSP_TYPE_MX;
+    a.data.mx = {10, "MAIL.EXAMPLE.ORG"};
+    b.data.mx = {20, "mail.example.org."};
+    CHECK(!dnsp_record_view_equal(&a, &b, false));
+
+    a.type = b.type = DNSP_TYPE_SRV;
+    a.data.srv = {0, 0, 0, "."};
+    b.data.srv = a.data.srv;
+    CHECK(dnsp_record_view_equal(&a, &b, true));
+    for (auto field : {&dnsp_srv_data::priority, &dnsp_srv_data::weight, &dnsp_srv_data::port}) {
+        b.data.srv = a.data.srv;
+        b.data.srv.*field = 1;
+        CHECK(!dnsp_record_view_equal(&a, &b, false));
+    }
+
+    a.type = b.type = DNSP_TYPE_SOA;
+    a.data.soa = {"ns.example.org.", "hostmaster.example.org.", 42, 100, 200, 300, 400};
+    for (auto field : {&dnsp_soa_data::serial, &dnsp_soa_data::refresh_seconds, &dnsp_soa_data::retry_seconds,
+                       &dnsp_soa_data::expire_seconds, &dnsp_soa_data::minimum_ttl_seconds}) {
+        b.data.soa = a.data.soa;
+        ++(b.data.soa.*field);
+        CHECK(!dnsp_record_view_equal(&a, &b, false));
+    }
+    b.data.soa = a.data.soa;
+    b.data.soa.administrator = "admin.example.org.";
+    CHECK(!dnsp_record_view_equal(&a, &b, false));
+
+    const dnsp_txt_string parts[] = {{"abc", 3}, {"def", 3}};
+    const dnsp_txt_string joined[] = {{"abcdef", 6}};
+    const dnsp_txt_string split[] = {{"a", 1}, {"bcdef", 5}};
+    const dnsp_txt_string reversed[] = {parts[1], parts[0]};
+    const dnsp_txt_string upper[] = {{"ABC", 3}, parts[1]};
+    a.type = b.type = DNSP_TYPE_TXT;
+    a.data.txt = {2, parts};
+    b.data.txt = {1, joined};
+    CHECK(!dnsp_record_view_equal(&a, &b, true));
+    for (const auto *other : {split, reversed, upper}) {
+        b.data.txt = {2, other};
+        CHECK(!dnsp_record_view_equal(&a, &b, false));
+    }
+}
+
+static void view_invalid()
+{
+    dnsp_record_view view{};
+    CHECK(dnsp_record_view_equal(nullptr, nullptr, true));
+    CHECK(!dnsp_record_view_equal(nullptr, &view, false));
+    CHECK(!dnsp_record_view_equal(&view, nullptr, true));
+    CHECK(!dnsp_record_view_equal(&view, &view, false)); // DNSP_TYPE_ALL
+    view.type = 9999;
+    CHECK(!dnsp_record_view_equal(&view, &view, false));
+
+    view.type = DNSP_TYPE_A;
+    view.data.a.address = nullptr;
+    CHECK(!dnsp_record_view_equal(&view, &view, true));
+    view.data.a.address = "::1";
+    CHECK(!dnsp_record_view_equal(&view, &view, false));
+
+    view.type = DNSP_TYPE_NS;
+    view.data.ns.target = "bad..example.org";
+    CHECK(!dnsp_record_view_equal(&view, &view, false));
+
+    view.type = DNSP_TYPE_TXT;
+    view.data.txt = {1, nullptr};
+    CHECK(!dnsp_record_view_equal(&view, &view, false));
+    dnsp_txt_string part{nullptr, 1};
+    view.data.txt = {1, &part};
+    CHECK(!dnsp_record_view_equal(&view, &view, false));
+    part = {"a\0b", 3};
+    CHECK(!dnsp_record_view_equal(&view, &view, false));
+    part = {"", 256};
+    CHECK(!dnsp_record_view_equal(&view, &view, false));
+    part = {nullptr, 0};
+    view.data.txt.count = 256;
+    CHECK(!dnsp_record_view_equal(&view, &view, false));
 }
 
 static void txt_validation()
@@ -277,6 +397,8 @@ int main(int argc, char **argv)
         {"self_assignment", self_assignment},
         {"failed_set", failed_set},
         {"record_types", record_types},
+        {"view_equality", view_equality},
+        {"view_invalid", view_invalid},
         {"txt_validation", txt_validation},
         {"status_reset", status_reset},
     };

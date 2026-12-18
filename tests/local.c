@@ -35,6 +35,11 @@ int main(void)
     CHECK(output.data.mx.preference == 10 && output.ttl_seconds == 300);
     CHECK(strcmp(output.data.mx.exchange, "mail.example.org.") == 0);
 
+    CHECK(dnsp_record_view_equal(&input, &output, true));
+    input.ttl_seconds = 600;
+    CHECK(!dnsp_record_view_equal(&input, &output, true));
+    CHECK(dnsp_record_view_equal(&input, &output, false));
+
     dnsp_record_set(record, &output, &error);
     CHECK(error.code == DNSP_OK);
     const dnsp_record_metadata *metadata = dnsp_record_get_metadata(record, &error);

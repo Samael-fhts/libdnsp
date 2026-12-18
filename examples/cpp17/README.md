@@ -8,7 +8,7 @@ They need no Samba headers or libdnsp sources, and the public API has no Qt type
 
 | File | Demonstrates | Server access |
 |---|---|---|
-| `local_records.cpp` | All seven writable record types, deep copies, moves, views, local TTL changes and exceptions | None |
+| `local_records.cpp` | All seven writable record types, deep copies, moves, view comparison with and without TTL, and exceptions | None |
 | `read_dns.cpp` | Zone properties, child nodes and record snapshots with server metadata | Read-only |
 | `write_dns.cpp` | Create a zone; add, read, update, rename and delete records; delete the zone | Requires `--write`; new `*.invalid` zone only |
 | `qt_local_records.cpp` | Independent Qt values for the UI, including exact TXT bytes | None |

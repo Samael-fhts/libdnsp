@@ -6,69 +6,83 @@
 #include <stdio.h>
 #include <string.h>
 
-/* DNS names use ASCII presentation (IDNA A-labels when needed). Underscores,
- * wildcards and service labels are accepted, not just host-name characters.
- */
-char *dnsp_name_normalize(TALLOC_CTX *ctx, const char *name, dnsp_error *error)
+/* Length without the optional final dot, 1 for the root, 0 for invalid names. */
+static size_t normalized_length(const char *name)
 {
     size_t length, label = 0;
-    char *out;
 
     if (name == NULL || *name == '\0') {
-        goto invalid;
+        return 0;
     }
 
-    length = strlen(name);
+    length = strnlen(name, 255);
     if (length == 1 && name[0] == '.') {
-        out = talloc_strdup(ctx, ".");
-        goto allocated;
+        return 1;
     }
     if (name[length - 1] == '.') {
         --length;
     }
-    if (length == 0 || length > 253) {
-        goto invalid;
+    if (length > 253) {
+        return 0;
     }
 
+    /* ASCII/IDNA labels may contain underscores and wildcards. */
     for (size_t i = 0; i < length; ++i) {
         unsigned char ch = (unsigned char)name[i];
 
         if (ch == '.') {
-            if (label == 0 || label > 63) {
-                goto invalid;
+            if (label == 0) {
+                return 0;
             }
             label = 0;
         } else {
             if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
                   (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '*')) {
-                goto invalid;
+                return 0;
             }
             if (++label > 63) {
-                goto invalid;
+                return 0;
             }
         }
     }
-    if (label == 0) {
-        goto invalid;
+
+    return label == 0 ? 0 : length;
+}
+
+char *dnsp_name_normalize(TALLOC_CTX *ctx, const char *name, dnsp_error *error)
+{
+    size_t length = normalized_length(name);
+    if (!length) {
+        dnsp_error_set(error, DNSP_ERROR_INVALID_ARGUMENT, 0, 0,
+                       "Invalid DNS name (use ASCII/IDNA labels, at most 63 bytes each)");
+        return NULL;
     }
 
-    out = talloc_strndup(ctx, name, length);
-    if (out != NULL) {
-        for (size_t i = 0; i < length; ++i) {
-            out[i] = (char)tolower_m((unsigned char)out[i]);
-        }
-    }
-
-allocated:
-    if (out == NULL) {
+    char *out = talloc_strndup(ctx, name, length);
+    if (!out) {
         dnsp_error_set(error, DNSP_ERROR_NO_MEMORY, 0, 0, "Cannot copy DNS name");
+        return NULL;
+    }
+
+    for (size_t i = 0; i < length; ++i) {
+        out[i] = (char)tolower_m((unsigned char)out[i]);
     }
     return out;
+}
 
-invalid:
-    dnsp_error_set(error, DNSP_ERROR_INVALID_ARGUMENT, 0, 0,
-                   "Invalid DNS name (use ASCII/IDNA labels, at most 63 bytes each)");
-    return NULL;
+bool dnsp_name_equal(const char *a, const char *b)
+{
+    size_t length = normalized_length(a);
+    if (!length || length != normalized_length(b)) {
+        return false;
+    }
+
+    for (size_t i = 0; i < length; ++i) {
+        if (a[i] != b[i] && tolower_m((unsigned char)a[i]) != tolower_m((unsigned char)b[i])) {
+            return false;
+        }
+    }
+    return true;
 }
 
 char *dnsp_name_target(TALLOC_CTX *ctx, const char *name, dnsp_error *error)

@@ -161,6 +161,9 @@ void dnsp_compound_finish(dnsp_error *error,
  */
 char *dnsp_name_normalize(TALLOC_CTX *ctx, const char *name, dnsp_error *error);
 
+/* Compare valid DNS targets without allocating normalized copies. */
+bool dnsp_name_equal(const char *a, const char *b);
+
 /* Normalize a target and append the absolute-name dot; preserve root ".". */
 char *dnsp_name_target(TALLOC_CTX *ctx, const char *name, dnsp_error *error);
 
@@ -203,11 +206,6 @@ bool dnsp_record_assign(dnsp_record *record, const dnsp_record_view *view,
  * not fully validate the value or clear error on success.
  */
 bool dnsp_record_writable(const dnsp_record *record, dnsp_error *error);
-
-/* Compare type and payload of initialized, normalized records, ignoring TTL
- * and owner name. SOA and unsupported types do not compare equal.
- */
-bool dnsp_record_equal(const dnsp_record *a, const dnsp_record *b);
 
 /* Encode an already validated value for RPC. Borrow its strings; only the TXT
  * descriptor array is allocated below ctx. Keep the value and ctx alive through

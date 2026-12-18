@@ -560,6 +560,8 @@ static void names_locales(void)
         CHECK(name && strcmp(name, "abcdefghijklmnopqrstuvwxyz.invalid") == 0);
         CHECK(dnsp_name_in_zone("HOST.EXAMPLE.INVALID.", "example.invalid"));
         CHECK(!dnsp_name_in_zone("HOST.NOTEXAMPLE.INVALID.", "example.invalid"));
+        CHECK(dnsp_name_equal("MAIL.EXAMPLE.INVALID.", "mail.example.invalid"));
+        CHECK(!dnsp_name_equal("MAIL.EXAMPLE.INVALID.", "main.example.invalid"));
         name = dnsp_name_owner(ctx, "example.invalid", "HOST.EXAMPLE.INVALID.", &error);
         CHECK(name && strcmp(name, "host") == 0);
 
@@ -1362,6 +1364,8 @@ static void compound_owner_names(void)
     mock.expected_add_owner = "new.example.org";
     mock.expected_delete_owner = "old.example.org";
 
+    // The source has TTL 300. Matching ignores the requested destination TTL.
+    record->value.ttl_seconds = 600;
     dnsp_record_rename_result renamed = dnsp_record_rename(client, &rename, &error);
     CHECK(error.code == DNSP_OK);
     CHECK(renamed.add_new.state == DNSP_STEP_SUCCEEDED && renamed.delete_old.state == DNSP_STEP_SUCCEEDED);

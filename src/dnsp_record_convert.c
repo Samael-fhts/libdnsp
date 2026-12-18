@@ -21,6 +21,21 @@ CHECK_RR_TYPE(SRV);
 
 #undef CHECK_RR_TYPE
 
+static bool valid_txt(const dnsp_txt_data *txt)
+{
+    if (!txt->strings || txt->count == 0 || txt->count > 255) {
+        return false;
+    }
+
+    for (size_t i = 0; i < txt->count; ++i) {
+        const dnsp_txt_string *part = &txt->strings[i];
+        if (part->length > 255 || (part->length && (!part->data || memchr(part->data, 0, part->length)))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool copy_value(TALLOC_CTX *ctx, const dnsp_record_view *src,
                        dnsp_record_view *dst, dnsp_error *error)
 {
@@ -77,7 +92,7 @@ static bool copy_value(TALLOC_CTX *ctx, const dnsp_record_view *src,
     case DNSP_TYPE_TXT: {
         dnsp_txt_string *parts;
 
-        if (src->data.txt.count == 0 || src->data.txt.count > 255 || !src->data.txt.strings) {
+        if (!valid_txt(&src->data.txt)) {
             goto invalid;
         }
 
@@ -93,10 +108,6 @@ static bool copy_value(TALLOC_CTX *ctx, const dnsp_record_view *src,
 
         for (size_t i = 0; i < src->data.txt.count; ++i) {
             const dnsp_txt_string *p = &src->data.txt.strings[i];
-
-            if (p->length > 255 || (p->length && (!p->data || memchr(p->data, 0, p->length)))) {
-                goto invalid;
-            }
 
             parts[i].length = p->length;
             parts[i].data = p->length ? talloc_strndup(ctx, p->data, p->length) : talloc_strdup(ctx, "");
@@ -304,41 +315,67 @@ malformed:
 
 
 
-bool dnsp_record_equal(const dnsp_record *a, const dnsp_record *b)
+static bool address_equal(int family, const char *a, const char *b)
 {
-    const dnsp_record_data *x = &a->value.data, *y = &b->value.data;
+    unsigned char left[16], right[16];
+    size_t size = family == AF_INET ? 4 : 16;
 
-    if (a->value.type != b->value.type) {
+    return a && b && inet_pton(family, a, left) == 1 && inet_pton(family, b, right) == 1 &&
+        memcmp(left, right, size) == 0;
+}
+
+static bool txt_equal(const dnsp_txt_data *a, const dnsp_txt_data *b)
+{
+    if (a->count != b->count || !valid_txt(a) || !valid_txt(b)) {
         return false;
     }
 
-    switch (a->value.type) {
-    case DNSP_TYPE_A:
-    case DNSP_TYPE_AAAA:
-        return strcmp(x->a.address, y->a.address) == 0;
-    case DNSP_TYPE_CNAME:
-    case DNSP_TYPE_PTR:
-    case DNSP_TYPE_NS:
-        return strcmp(x->cname.target, y->cname.target) == 0;
-    case DNSP_TYPE_MX:
-        return x->mx.preference == y->mx.preference && strcmp(x->mx.exchange, y->mx.exchange) == 0;
-    case DNSP_TYPE_SRV:
-        return x->srv.priority == y->srv.priority && x->srv.weight == y->srv.weight &&
-            x->srv.port == y->srv.port && strcmp(x->srv.target, y->srv.target) == 0;
-    case DNSP_TYPE_TXT:
-        if (x->txt.count != y->txt.count) {
+    for (size_t i = 0; i < a->count; ++i) {
+        const dnsp_txt_string *x = &a->strings[i], *y = &b->strings[i];
+        if (x->length != y->length || (x->length && memcmp(x->data, y->data, x->length) != 0)) {
             return false;
         }
+    }
+    return true;
+}
 
-        for (size_t i = 0; i < x->txt.count; ++i) {
-            if (x->txt.strings[i].length != y->txt.strings[i].length ||
-                memcmp(x->txt.strings[i].data, y->txt.strings[i].data, x->txt.strings[i].length) != 0) {
-                return false;
-            }
-        }
+bool dnsp_record_view_equal(const dnsp_record_view *a, const dnsp_record_view *b, bool compare_ttl)
+{
+    if (!a || !b) {
+        return a == b;
+    }
+    if (a->type != b->type || (compare_ttl && a->ttl_seconds != b->ttl_seconds)) {
+        return false;
+    }
 
-        return true;
+    const dnsp_record_data *x = &a->data, *y = &b->data;
+    switch (a->type) {
+    case DNSP_TYPE_A:
+        return address_equal(AF_INET, x->a.address, y->a.address);
+    case DNSP_TYPE_AAAA:
+        return address_equal(AF_INET6, x->aaaa.address, y->aaaa.address);
+    case DNSP_TYPE_CNAME:
+        return dnsp_name_equal(x->cname.target, y->cname.target);
+    case DNSP_TYPE_PTR:
+        return dnsp_name_equal(x->ptr.target, y->ptr.target);
+    case DNSP_TYPE_NS:
+        return dnsp_name_equal(x->ns.target, y->ns.target);
+    case DNSP_TYPE_MX:
+        return x->mx.preference == y->mx.preference && dnsp_name_equal(x->mx.exchange, y->mx.exchange);
+    case DNSP_TYPE_SRV:
+        return x->srv.priority == y->srv.priority && x->srv.weight == y->srv.weight &&
+            x->srv.port == y->srv.port && dnsp_name_equal(x->srv.target, y->srv.target);
+    case DNSP_TYPE_TXT:
+        return txt_equal(&x->txt, &y->txt);
+    case DNSP_TYPE_SOA:
+        return x->soa.serial == y->soa.serial &&
+            x->soa.refresh_seconds == y->soa.refresh_seconds &&
+            x->soa.retry_seconds == y->soa.retry_seconds &&
+            x->soa.expire_seconds == y->soa.expire_seconds &&
+            x->soa.minimum_ttl_seconds == y->soa.minimum_ttl_seconds &&
+            dnsp_name_equal(x->soa.primary_server, y->soa.primary_server) &&
+            dnsp_name_equal(x->soa.administrator, y->soa.administrator);
     default:
-        return false; /* SOA is read-only, never used to select a write. */
+        return false;
     }
 }

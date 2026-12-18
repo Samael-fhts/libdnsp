@@ -355,7 +355,7 @@ dnsp_record_rename_result dnsp_record_rename(
     }
 
     for (size_t i = 0; i < old->count; ++i) {
-        if (dnsp_record_equal(&old->items[i], request->record)) {
+        if (dnsp_record_view_equal(&old->items[i].value, &request->record->value, false)) {
             found = true;
             break;
         }
