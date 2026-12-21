@@ -190,6 +190,16 @@ dnsp_node_info dnsp_node_list_get(const dnsp_node_list *nodes, size_t index, dns
     return nodes->items[index];
 }
 
+bool dnsp_node_info_equal(const dnsp_node_info *a, const dnsp_node_info *b)
+{
+    if (!a || !b) {
+        return a == b;
+    }
+
+    return dnsp_required_name_equal(a->name, b->name) &&
+        a->record_count == b->record_count && a->child_count == b->child_count;
+}
+
 
 
 const dnsp_record *dnsp_record_list_get(const dnsp_record_list *records, size_t index, dnsp_error *error)

@@ -377,6 +377,18 @@ dnsp_node_info dnsp_node_list_get(const dnsp_node_list *nodes,
                                   dnsp_error *error);
 
 /**
+ * @brief Compares zone-relative DNS names, record counts and child counts.
+ *
+ * Equal counts do not imply identical records or descendants.
+ *
+ * @param[in] a First node view.
+ * @param[in] b Second node view.
+ * @return `true` if the names and both counts match.
+ */
+bool dnsp_node_info_equal(const dnsp_node_info *a,
+                          const dnsp_node_info *b);
+
+/**
  * @brief Releases a list of child nodes.
  * @param[in] nodes Result of dnsp_nodes_list().
  */

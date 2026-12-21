@@ -20,6 +20,7 @@
         dnsp_nodes_list;
         dnsp_node_list_count;
         dnsp_node_list_get;
+        dnsp_node_info_equal;
         dnsp_node_list_free;
         dnsp_record_create;
         dnsp_record_set;
