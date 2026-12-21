@@ -164,6 +164,11 @@ char *dnsp_name_normalize(TALLOC_CTX *ctx, const char *name, dnsp_error *error);
 /* Missing or invalid mandatory names never compare equal. */
 bool dnsp_required_name_equal(const char *a, const char *b);
 
+/* Compare numeric addresses of the given family (AF_INET or AF_INET6).
+ * Missing or malformed addresses never compare equal.
+ */
+bool dnsp_address_equal(int family, const char *a, const char *b);
+
 /* Normalize a target and append the absolute-name dot; preserve root ".". */
 char *dnsp_name_target(TALLOC_CTX *ctx, const char *name, dnsp_error *error);
 

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "dnsp_private.h"
 
+#include <arpa/inet.h>
 #include <string.h>
 
 size_t dnsp_zone_list_count(const dnsp_zone_list *zones)
@@ -107,6 +108,69 @@ const dnsp_zone_properties *dnsp_zone_get_properties(const dnsp_zone *zone, dnsp
     }
 
     return &zone->properties;
+}
+
+static bool address_list_equal(const dnsp_address_list *a, const dnsp_address_list *b)
+{
+    if (a->count != b->count || (a->count && (!a->addresses || !b->addresses))) {
+        return false;
+    }
+
+    for (size_t i = 0; i < a->count; ++i) {
+        const char *x = a->addresses[i], *y = b->addresses[i];
+
+        if (!dnsp_address_equal(AF_INET, x, y) && !dnsp_address_equal(AF_INET6, x, y)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool aging_equal(const dnsp_zone_aging *a, const dnsp_zone_aging *b)
+{
+    return a->enabled == b->enabled &&
+        a->no_refresh_interval_hours == b->no_refresh_interval_hours &&
+        a->refresh_interval_hours == b->refresh_interval_hours &&
+        a->available_for_scavenge_time_hours == b->available_for_scavenge_time_hours &&
+        address_list_equal(&a->scavenge_servers, &b->scavenge_servers);
+}
+
+static bool transfer_equal(const dnsp_zone_transfer *a, const dnsp_zone_transfer *b)
+{
+    return a->policy == b->policy && a->notify_policy == b->notify_policy &&
+        address_list_equal(&a->masters, &b->masters) &&
+        address_list_equal(&a->secondaries, &b->secondaries) &&
+        address_list_equal(&a->notify_servers, &b->notify_servers) &&
+        address_list_equal(&a->local_masters, &b->local_masters);
+}
+
+static bool status_equal(const dnsp_zone_status *a, const dnsp_zone_status *b)
+{
+    return a->last_successful_soa_check == b->last_successful_soa_check &&
+        a->last_successful_transfer == b->last_successful_transfer &&
+        a->last_transfer_attempt == b->last_transfer_attempt &&
+        a->last_transfer_result == b->last_transfer_result &&
+        a->is_queued_for_background_load == b->is_queued_for_background_load &&
+        a->is_background_loading == b->is_background_loading;
+}
+
+bool dnsp_zone_properties_equal(const dnsp_zone_properties *a, const dnsp_zone_properties *b)
+{
+    if (!a || !b) {
+        return a == b;
+    }
+
+    return a->rpc_structure_version == b->rpc_structure_version &&
+        a->directory_partition_flags == b->directory_partition_flags &&
+        aging_equal(&a->aging, &b->aging) &&
+        transfer_equal(&a->transfer, &b->transfer) &&
+        a->forwarding.timeout_seconds == b->forwarding.timeout_seconds &&
+        a->forwarding.is_slave == b->forwarding.is_slave &&
+        optional_string_equal(a->storage.data_file, b->storage.data_file) &&
+        a->storage.is_auto_created == b->storage.is_auto_created &&
+        a->storage.uses_wins == b->storage.uses_wins &&
+        a->storage.uses_nbstat == b->storage.uses_nbstat &&
+        status_equal(&a->status, &b->status);
 }
 
 

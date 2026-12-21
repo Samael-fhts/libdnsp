@@ -274,6 +274,20 @@ const dnsp_zone_properties *dnsp_zone_get_properties(const dnsp_zone *zone,
                                                       dnsp_error *error);
 
 /**
+ * @brief Compares all zone properties, including server status.
+ *
+ * Address lists must match in length, order and numeric address values.
+ * Zone file names compare byte for byte. Transfer timestamps and background
+ * loading state can change independently of zone configuration.
+ *
+ * @param[in] a First property snapshot.
+ * @param[in] b Second property snapshot.
+ * @return `true` if all properties match.
+ */
+bool dnsp_zone_properties_equal(const dnsp_zone_properties *a,
+                                const dnsp_zone_properties *b);
+
+/**
  * @brief Releases a zone snapshot.
  * @param[in] zone Result of dnsp_zone_query().
  */

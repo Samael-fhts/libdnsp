@@ -315,7 +315,7 @@ malformed:
 
 
 
-static bool address_equal(int family, const char *a, const char *b)
+bool dnsp_address_equal(int family, const char *a, const char *b)
 {
     unsigned char left[16], right[16];
     size_t size = family == AF_INET ? 4 : 16;
@@ -351,9 +351,9 @@ bool dnsp_record_view_equal(const dnsp_record_view *a, const dnsp_record_view *b
     const dnsp_record_data *x = &a->data, *y = &b->data;
     switch (a->type) {
     case DNSP_TYPE_A:
-        return address_equal(AF_INET, x->a.address, y->a.address);
+        return dnsp_address_equal(AF_INET, x->a.address, y->a.address);
     case DNSP_TYPE_AAAA:
-        return address_equal(AF_INET6, x->aaaa.address, y->aaaa.address);
+        return dnsp_address_equal(AF_INET6, x->aaaa.address, y->aaaa.address);
     case DNSP_TYPE_CNAME:
         return dnsp_required_name_equal(x->cname.target, y->cname.target);
     case DNSP_TYPE_PTR:

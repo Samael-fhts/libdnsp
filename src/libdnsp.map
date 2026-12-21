@@ -13,6 +13,7 @@
         dnsp_zone_get_info;
         dnsp_zone_info_equal;
         dnsp_zone_get_properties;
+        dnsp_zone_properties_equal;
         dnsp_zone_free;
         dnsp_zone_create;
         dnsp_zone_delete;
