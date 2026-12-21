@@ -38,6 +38,14 @@ counts instead of presence flags. Counts can exceed one.
 - `dnsp_zone_get_properties()` exposes aging, scavenging, zone transfers,
   notifications, forwarding, storage and server status without another RPC.
 
+- `dnsp_name_equal()` matches DNS names independently of ASCII case and the
+  optional final dot. It can match zones on one server or nodes in one zone.
+
+- `dnsp_zone_info_equal()` compares all basic zone fields, including the
+  optional directory DN byte for byte. `dnsp_zone_properties_equal()` compares
+  extended properties, including server status and ordered lists of numeric
+  IP addresses.
+
 - `dnsp_zone_create()` creates AD-integrated primary zones with domain or
   forest scope. Defaults are domain scope, secure dynamic updates and aging
   disabled. `dnsp_zone_delete()` rejects non-AD zones and both cache types,
@@ -47,6 +55,9 @@ counts instead of presence flags. Counts can exceed one.
   Samba omits records for branches, so each branch requires one additional
   RPC to count its own records. Counts include types that Samba can decode
   even when libdnsp cannot represent their values.
+
+- `dnsp_node_info_equal()` compares the zone-relative name, record count
+  and immediate child count. It does not inspect records or descendants.
 
 ### Resource records
 
@@ -68,6 +79,9 @@ counts instead of presence flags. Counts can exceed one.
 - `dnsp_record_get_metadata()` exposes server flags and the aging timestamp
   separately from editable values. `available == 0` means no server metadata;
   a zero timestamp with `available == 1` identifies a static record.
+
+- `dnsp_record_metadata_equal()` compares availability and, when available,
+  the timestamp and all flag bits. Two unavailable metadata values compare equal.
 
 - Zone snapshots and lists remain valid after `dnsp_client_close()`. List
   entries are read-only. `dnsp_record_create()` deep-copies a view into an
@@ -119,5 +133,5 @@ counts instead of presence flags. Counts can exceed one.
 - Bundled NDR helpers replace direct linkage to Samba's private NDR library.
 
 - [C++17 and Qt 5/6 examples](examples/cpp17/README.md) cover ownership,
-  record comparison and passing snapshots from a worker thread to the UI.
+  matching names, comparing snapshots and passing data from a worker to the UI.
   The optional [developer CLI](cli_tools/README.md) runs from the build tree.

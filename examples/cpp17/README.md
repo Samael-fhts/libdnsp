@@ -8,10 +8,10 @@ They need no Samba headers or libdnsp sources, and the public API has no Qt type
 
 | File | Demonstrates | Server access |
 |---|---|---|
-| `local_records.cpp` | All seven writable record types, deep copies, moves, view comparison with and without TTL, and exceptions | None |
+| `local_records.cpp` | Zone and record comparisons, all seven writable record types, deep copies, moves and exceptions | None |
 | `read_dns.cpp` | Zone properties, child nodes and record snapshots with server metadata | Read-only |
 | `write_dns.cpp` | Create a zone; add, read, update, rename and delete records; delete the zone | Requires `--write`; new `*.invalid` zone only |
-| `qt_local_records.cpp` | Independent Qt values for the UI, including exact TXT bytes | None |
+| `qt_local_records.cpp` | Comparing node summaries, copying Qt values and preserving exact TXT bytes | None |
 | `qt_read_dns.cpp` | Zone properties and record metadata passed from QtConcurrent to the main thread | Read-only |
 | `qt_values.hpp` | `QString`, `QList` and `QByteArray` adapters without borrowed pointers | None |
 | `dnsp_raii.hpp` | Shared C++ resource-management wrappers | Only through explicit API use |
@@ -93,6 +93,34 @@ records means an empty list. ALL does not silently skip undecodable record types
 DNS names must be ASCII/IDNA A-labels. Converting `QString` to UTF-8 **does not
 perform IDNA encoding**. Convert internationalized domain names first, for example
 with `QUrl::toAce`; handle the special owner `@` and service labels separately.
+
+## Matching names and comparing snapshots
+
+On one server, `dnsp_name_equal()` matches zones by name. Within one zone it
+also matches zone-relative node names. It ignores ASCII case and the optional
+final dot, without expanding relative names or resolving `@`.
+
+For two `dnsp_zone_info` views from successive enumerations:
+
+```cpp
+if (dnsp_name_equal(before.name, after.name) && !dnsp_zone_info_equal(&before, &after)) {
+    std::cout << "Same zone name, different zone information\n";
+}
+```
+
+The [C++ example](local_records.cpp) uses a change to `is_paused`. Comparing
+a list summary with a detailed query can also show a difference: the summary
+omits the directory DN and derives the update policy from enumeration flags.
+`dnsp_zone_properties_equal()` compares extended properties separately,
+including server status and the order of addresses in each list.
+
+The [Qt example](qt_local_records.cpp) compares two child summaries with
+`dnsp_node_info_equal()`. A matching name and counts do not guarantee that
+the records or descendants are unchanged.
+
+At one owner, `dnsp_record_view_equal(&a, &b, false)` matches type and RDATA.
+Passing `true` also checks the TTL. A refresh can change the timestamp alone;
+`dnsp_record_metadata_equal()` detects that change independently of the value.
 
 ## Ownership and lifetimes
 

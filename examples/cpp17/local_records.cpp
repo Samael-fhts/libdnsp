@@ -8,6 +8,46 @@
 
 using namespace dnsp_example;
 
+static void compare_zone_views()
+{
+    // Two observations on one server. Only the pause flag changed.
+    dnsp_zone_info before{};
+    before.name = "example.org";
+    before.type = DNSP_ZONE_TYPE_PRIMARY;
+    auto after = before;
+    after.name = "Example.ORG.";
+    after.is_paused = 1;
+
+    if (dnsp_name_equal(before.name, after.name) && !dnsp_zone_info_equal(&before, &after)) {
+        std::cout << "Same zone name, different zone information\n";
+    }
+
+    // Extended properties are a separate view, with no zone name of their own.
+    const char *old_servers[] = {"192.0.2.1", "2001:0DB8:0:0:0:0:0:1"};
+    const char *new_servers[] = {"192.0.2.1", "2001:db8::1"};
+    dnsp_zone_properties previous{}, current{};
+    previous.aging.scavenge_servers = {2, old_servers};
+    current.aging.scavenge_servers = {2, new_servers};
+    if (dnsp_zone_properties_equal(&previous, &current)) {
+        std::cout << "Same zone properties despite different IPv6 spelling\n";
+    }
+}
+
+static void compare_record_snapshots()
+{
+    // Simulate two reads of one record at the same owner across a refresh.
+    RecordSnapshot before{Record::a("192.0.2.10", 300), {1, DNSP_RECORD_RANK_ZONE, 3700000}};
+    RecordSnapshot after{before.value.clone(), before.metadata};
+    ++after.metadata.timestamp;
+
+    const auto a = before.value.view();
+    const auto b = after.value.view();
+    if (dnsp_record_view_equal(&a, &b, true) &&
+        !dnsp_record_metadata_equal(&before.metadata, &after.metadata)) {
+        std::cout << "Same record value and TTL, different metadata\n";
+    }
+}
+
 int main()
 {
     // Snapshots/records are movable, but Client must not move between workers.
@@ -17,6 +57,9 @@ int main()
     static_assert(!std::is_move_constructible_v<Client>);
 
     try {
+        compare_zone_views();
+        compare_record_snapshots();
+
         auto original = Record::a("192.0.2.10", 300);
         auto independent = original.clone(); // Not an alias of original.
 
