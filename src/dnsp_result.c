@@ -72,6 +72,30 @@ dnsp_zone_info dnsp_zone_get_info(const dnsp_zone *zone, dnsp_error *error)
     return zone->info;
 }
 
+static bool optional_string_equal(const char *a, const char *b)
+{
+    if (!a || !b) {
+        return a == b;
+    }
+
+    return strcmp(a, b) == 0;
+}
+
+bool dnsp_zone_info_equal(const dnsp_zone_info *a, const dnsp_zone_info *b)
+{
+    if (!a || !b) {
+        return a == b;
+    }
+
+    return dnsp_required_name_equal(a->name, b->name) &&
+        a->type == b->type && a->scope == b->scope && a->update_mode == b->update_mode &&
+        dnsp_name_equal(a->directory_partition, b->directory_partition) &&
+        optional_string_equal(a->directory_dn, b->directory_dn) &&
+        a->is_reverse == b->is_reverse && a->is_ds_integrated == b->is_ds_integrated &&
+        a->is_read_only == b->is_read_only && a->is_paused == b->is_paused &&
+        a->is_shutdown == b->is_shutdown;
+}
+
 const dnsp_zone_properties *dnsp_zone_get_properties(const dnsp_zone *zone, dnsp_error *error)
 {
     if (!dnsp_error_begin(error)) {

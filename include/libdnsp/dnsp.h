@@ -248,6 +248,23 @@ dnsp_zone *dnsp_zone_query(dnsp_client *client,
 dnsp_zone_info dnsp_zone_get_info(const dnsp_zone *zone, dnsp_error *error);
 
 /**
+ * @brief Compares all fields of two zone information views.
+ *
+ * Zone and partition names follow dnsp_name_equal(). Directory DNs compare
+ * byte for byte, without LDAP normalization. A missing value differs from
+ * a present one.
+ *
+ * A list summary can differ from a detailed query for the same zone:
+ * it omits the DN and derives the update policy from enumeration flags.
+ *
+ * @param[in] a First zone information view.
+ * @param[in] b Second zone information view.
+ * @return `true` if all fields match.
+ */
+bool dnsp_zone_info_equal(const dnsp_zone_info *a,
+                          const dnsp_zone_info *b);
+
+/**
  * @brief Returns server status and settings for aging, transfers, forwarding and storage.
  * @param[in] zone Snapshot from dnsp_zone_query().
  * @param[out] error @ref dnsp_errors "Call status".
