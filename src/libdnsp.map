@@ -2,6 +2,7 @@
 {
     global:
         dnsp_status_name;
+        dnsp_name_equal;
         dnsp_client_open;
         dnsp_client_close;
         dnsp_zones_list;

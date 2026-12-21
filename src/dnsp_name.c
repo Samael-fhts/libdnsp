@@ -70,7 +70,7 @@ char *dnsp_name_normalize(TALLOC_CTX *ctx, const char *name, dnsp_error *error)
     return out;
 }
 
-bool dnsp_name_equal(const char *a, const char *b)
+bool dnsp_required_name_equal(const char *a, const char *b)
 {
     size_t length = normalized_length(a);
     if (!length || length != normalized_length(b)) {
@@ -83,6 +83,11 @@ bool dnsp_name_equal(const char *a, const char *b)
         }
     }
     return true;
+}
+
+bool dnsp_name_equal(const char *a, const char *b)
+{
+    return (!a && !b) || dnsp_required_name_equal(a, b);
 }
 
 char *dnsp_name_target(TALLOC_CTX *ctx, const char *name, dnsp_error *error)

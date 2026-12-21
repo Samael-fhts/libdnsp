@@ -161,8 +161,8 @@ void dnsp_compound_finish(dnsp_error *error,
  */
 char *dnsp_name_normalize(TALLOC_CTX *ctx, const char *name, dnsp_error *error);
 
-/* Compare valid DNS targets without allocating normalized copies. */
-bool dnsp_name_equal(const char *a, const char *b);
+/* Missing or invalid mandatory names never compare equal. */
+bool dnsp_required_name_equal(const char *a, const char *b);
 
 /* Normalize a target and append the absolute-name dot; preserve root ".". */
 char *dnsp_name_target(TALLOC_CTX *ctx, const char *name, dnsp_error *error);

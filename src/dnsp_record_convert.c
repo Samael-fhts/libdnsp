@@ -355,16 +355,17 @@ bool dnsp_record_view_equal(const dnsp_record_view *a, const dnsp_record_view *b
     case DNSP_TYPE_AAAA:
         return address_equal(AF_INET6, x->aaaa.address, y->aaaa.address);
     case DNSP_TYPE_CNAME:
-        return dnsp_name_equal(x->cname.target, y->cname.target);
+        return dnsp_required_name_equal(x->cname.target, y->cname.target);
     case DNSP_TYPE_PTR:
-        return dnsp_name_equal(x->ptr.target, y->ptr.target);
+        return dnsp_required_name_equal(x->ptr.target, y->ptr.target);
     case DNSP_TYPE_NS:
-        return dnsp_name_equal(x->ns.target, y->ns.target);
+        return dnsp_required_name_equal(x->ns.target, y->ns.target);
     case DNSP_TYPE_MX:
-        return x->mx.preference == y->mx.preference && dnsp_name_equal(x->mx.exchange, y->mx.exchange);
+        return x->mx.preference == y->mx.preference &&
+            dnsp_required_name_equal(x->mx.exchange, y->mx.exchange);
     case DNSP_TYPE_SRV:
         return x->srv.priority == y->srv.priority && x->srv.weight == y->srv.weight &&
-            x->srv.port == y->srv.port && dnsp_name_equal(x->srv.target, y->srv.target);
+            x->srv.port == y->srv.port && dnsp_required_name_equal(x->srv.target, y->srv.target);
     case DNSP_TYPE_TXT:
         return txt_equal(&x->txt, &y->txt);
     case DNSP_TYPE_SOA:
@@ -373,8 +374,8 @@ bool dnsp_record_view_equal(const dnsp_record_view *a, const dnsp_record_view *b
             x->soa.retry_seconds == y->soa.retry_seconds &&
             x->soa.expire_seconds == y->soa.expire_seconds &&
             x->soa.minimum_ttl_seconds == y->soa.minimum_ttl_seconds &&
-            dnsp_name_equal(x->soa.primary_server, y->soa.primary_server) &&
-            dnsp_name_equal(x->soa.administrator, y->soa.administrator);
+            dnsp_required_name_equal(x->soa.primary_server, y->soa.primary_server) &&
+            dnsp_required_name_equal(x->soa.administrator, y->soa.administrator);
     default:
         return false;
     }

@@ -5,7 +5,7 @@
 /**
  * @file
  * @brief Synchronous DNS administration for Samba AD.
- * @see @ref dnsp_calls, @ref dnsp_memory, @ref dnsp_errors
+ * @see @ref dnsp_calls, @ref dnsp_memory, @ref dnsp_errors, @ref dnsp_comparison
  */
 
 /**
@@ -89,6 +89,14 @@
  * `mail` means `mail.`, not `mail.example.org.`. Returned targets include
  * the final dot.
  *
+ * @section dnsp_comparison Value comparison
+ * The `*_equal()` functions compare field values and referenced data
+ * without allocating memory or making RPC calls. Two `NULL` arguments
+ * compare equal; a single `NULL` argument compares unequal.
+ *
+ * dnsp_name_equal() ignores ASCII case and the optional final dot.
+ * IP addresses compare by numeric value.
+ *
  * @section dnsp_writes Server writes
  * Record writes support A, AAAA, CNAME, MX, PTR, SRV and TXT. Attempts to
  * write NS or SOA records fail locally with @ref DNSP_ERROR_NOT_SUPPORTED.
@@ -128,6 +136,20 @@ extern "C" {
  * @return The symbolic name as a static string, or `DNSP_ERROR_UNKNOWN` for an unknown code.
  */
 const char *dnsp_status_name(dnsp_status status);
+
+
+
+/**
+ * @brief Compares DNS names without expanding relative names.
+ *
+ * Comparison ignores ASCII case and the optional final dot. The root is
+ * `.`. Invalid names, including the owner alias `@`, compare unequal.
+ *
+ * @param[in] a First DNS name.
+ * @param[in] b Second DNS name.
+ * @return `true` for equivalent names or two `NULL` pointers.
+ */
+bool dnsp_name_equal(const char *a, const char *b);
 
 
 
@@ -380,8 +402,8 @@ void dnsp_record_get(const dnsp_record *record,
 /**
  * @brief Compares record type, RDATA and optionally the record TTL.
  *
- * DNS names ignore ASCII case and the optional final dot. IP addresses
- * compare by numeric value. TXT parts must match in order, length and bytes.
+ * Names and addresses follow the @ref dnsp_comparison "value comparison rules".
+ * TXT parts must match in order, length and bytes.
  * The SOA minimum TTL is part of RDATA and always participates.
  *
  * @param[in] a First record view.
