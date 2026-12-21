@@ -471,6 +471,19 @@ const dnsp_record_metadata *dnsp_record_get_metadata(const dnsp_record *record,
                                                      dnsp_error *error);
 
 /**
+ * @brief Compares record metadata.
+ *
+ * Two unavailable metadata values compare equal. When both are available,
+ * the comparison includes the timestamp and all flag bits, including unknown bits.
+ *
+ * @param[in] a First metadata value.
+ * @param[in] b Second metadata value.
+ * @return `true` if availability and all applicable fields match.
+ */
+bool dnsp_record_metadata_equal(const dnsp_record_metadata *a,
+                                const dnsp_record_metadata *b);
+
+/**
  * @brief Releases a standalone record.
  * @param[in] record Result of dnsp_record_create().
  */

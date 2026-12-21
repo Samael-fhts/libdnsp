@@ -27,6 +27,7 @@
         dnsp_record_get;
         dnsp_record_view_equal;
         dnsp_record_get_metadata;
+        dnsp_record_metadata_equal;
         dnsp_record_free;
         dnsp_records_list;
         dnsp_record_list_count;

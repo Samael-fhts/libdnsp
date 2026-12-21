@@ -70,6 +70,16 @@ const dnsp_record_metadata *dnsp_record_get_metadata(const dnsp_record *record, 
     return &record->metadata;
 }
 
+bool dnsp_record_metadata_equal(const dnsp_record_metadata *a, const dnsp_record_metadata *b)
+{
+    if (!a || !b) {
+        return a == b;
+    }
+
+    return a->available == b->available &&
+        (!a->available || (a->flags == b->flags && a->timestamp == b->timestamp));
+}
+
 void dnsp_record_free(dnsp_record *record)
 {
     if (record && record->standalone) {
