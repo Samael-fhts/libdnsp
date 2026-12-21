@@ -562,6 +562,8 @@ static void names_locales(void)
         CHECK(!dnsp_name_in_zone("HOST.NOTEXAMPLE.INVALID.", "example.invalid"));
         CHECK(dnsp_name_equal("MAIL.EXAMPLE.INVALID.", "mail.example.invalid"));
         CHECK(!dnsp_name_equal("MAIL.EXAMPLE.INVALID.", "main.example.invalid"));
+        CHECK(dnsp_name_equal("i", "I."));
+        CHECK(!dnsp_name_equal("I", "\xc4\xb1"));
         name = dnsp_name_owner(ctx, "example.invalid", "HOST.EXAMPLE.INVALID.", &error);
         CHECK(name && strcmp(name, "host") == 0);
 
@@ -1008,7 +1010,10 @@ static void zone_properties(void)
 
     dnsp_zone *other = dnsp_zone_query(client, "other.org", &error);
     CHECK(other && error.code == DNSP_OK);
-    CHECK(dnsp_zone_get_properties(other, &error) != p);
+    const dnsp_zone_properties *q = dnsp_zone_get_properties(other, &error);
+    CHECK(q && q != p && q->storage.data_file != p->storage.data_file);
+    CHECK(q->transfer.masters.addresses != p->transfer.masters.addresses);
+    CHECK(dnsp_zone_properties_equal(p, q));
     dnsp_zone_free(other);
     talloc_free(client);
     check_zone_addresses(p);
@@ -1022,6 +1027,27 @@ static void zone_properties(void)
     CHECK(dnsp_zone_get_properties(zone, NULL) == NULL);
     CHECK(dnsp_zone_get_properties(zone, &error) == p && error.code == DNSP_OK);
     dnsp_zone_free(zone);
+}
+
+static void comparison_local(void)
+{
+    const char *servers[] = {"192.0.2.1", "2001:db8::1"};
+    const dnsp_zone_info a = {.name = "example.org", .directory_partition = "Example.ORG."};
+    const dnsp_zone_info b = {.name = "EXAMPLE.ORG.", .directory_partition = "example.org"};
+    const dnsp_zone_properties properties = {.transfer.masters = {2, servers}};
+    const dnsp_node_info node = {"www", 1, 0};
+    const dnsp_record_metadata metadata = {1, DNSP_RECORD_RANK_ZONE, 123};
+
+    fail_after = 0;
+    CHECK(dnsp_name_equal(a.name, b.name));
+    CHECK(dnsp_zone_info_equal(&a, &b));
+    CHECK(dnsp_zone_properties_equal(&properties, &properties));
+    CHECK(dnsp_node_info_equal(&node, &node));
+    CHECK(dnsp_record_metadata_equal(&metadata, &metadata));
+    CHECK(fail_after == 0);
+    fail_after = -1;
+
+    CHECK(mock.query_calls == 0 && mock.enum_calls == 0 && mock.updates == 0 && mock.operations == 0);
 }
 
 static void zone_empty_properties(void)
@@ -1507,6 +1533,7 @@ int main(int argc, char **argv)
         {"node_count_replies", node_count_replies},
         {"zone_delete_types", zone_delete_types},
         {"zone_properties", zone_properties},
+        {"comparison_local", comparison_local},
         {"zone_empty_properties", zone_empty_properties},
         {"zone_address_families", zone_address_families},
         {"zone_property_policies", zone_property_policies},

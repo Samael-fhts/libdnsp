@@ -82,7 +82,7 @@ target_link_options(dnsp_test_internal PRIVATE
 foreach(case IN ITEMS names_normalization names_owners names_locales names_reverse conversions_encode
         conversions_decode malformed_rpc allocation_stability allocation_failures result_lifetime malformed_lists
         empty_results node_counts node_count_failure node_count_types node_count_replies
-        zone_delete_types zone_properties zone_empty_properties zone_address_families
+        comparison_local zone_delete_types zone_properties zone_empty_properties zone_address_families
         zone_property_policies zone_malformed_properties zone_allocation_failures
         record_metadata record_metadata_failures record_metadata_writes
         unsupported_writes compound_stop compound_partial compound_owner_names node_owner_names)
@@ -183,6 +183,10 @@ foreach(case IN ITEMS null_contract deep_copy self_assignment failed_set record_
         view_equality view_invalid txt_validation status_reset)
     add_test(NAME dnsp.record.${case} COMMAND dnsp_test_local ${case})
     set_tests_properties(dnsp.record.${case} PROPERTIES LABELS "local;consumer" TIMEOUT 20)
+endforeach()
+foreach(case IN ITEMS names zone_info zone_properties address_lists node_info record_metadata)
+    add_test(NAME dnsp.compare.${case} COMMAND dnsp_test_local ${case})
+    set_tests_properties(dnsp.compare.${case} PROPERTIES LABELS "local;consumer" TIMEOUT 20)
 endforeach()
 set_tests_properties(dnsp.consumer.c PROPERTIES LABELS "local;consumer" TIMEOUT 20)
 

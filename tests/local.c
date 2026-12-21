@@ -19,6 +19,15 @@ int main(void)
     dnsp_record_view input = {0}, output = {0};
     dnsp_record *record;
 
+    const dnsp_zone_info zone = {.name = "example.org"};
+    const dnsp_zone_info summary = {.name = "Example.ORG."};
+    const dnsp_zone_properties properties = {0};
+    const dnsp_node_info node = {"www", 1, 0}, updated = {"WWW", 2, 0};
+    CHECK(dnsp_name_equal(zone.name, summary.name));
+    CHECK(dnsp_zone_info_equal(&zone, &summary));
+    CHECK(dnsp_zone_properties_equal(&properties, &properties));
+    CHECK(!dnsp_node_info_equal(&node, &updated));
+
     CHECK(dnsp_zone_get_properties(NULL, &error) == NULL);
     CHECK(error.code == DNSP_ERROR_INVALID_ARGUMENT);
 
@@ -45,6 +54,7 @@ int main(void)
     const dnsp_record_metadata *metadata = dnsp_record_get_metadata(record, &error);
     CHECK(metadata && error.code == DNSP_OK);
     CHECK(!metadata->available && metadata->flags == 0 && metadata->timestamp == 0);
+    CHECK(dnsp_record_metadata_equal(metadata, &(dnsp_record_metadata){0}));
 
     dnsp_record_free(record);
     CHECK(error.code == DNSP_OK);
