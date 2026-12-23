@@ -1,23 +1,13 @@
 # Building and testing libdnsp
 
+[Build](#build-and-run-offline-tests) · [Requirements](#requirements-and-compatibility) ·
+[Select tests](#select-tests-and-inspect-failures) · [Memory checks](#sanitizers-and-memory-checks) ·
+[Mutations](#mutation-checks) · [Live tests](#live-tests-manual-opt-in) ·
+[Installation](#install-and-use-from-another-project)
+
 ## Build and run offline tests
 
-Run from the repository root after installing the [dependencies](#requirements-and-compatibility):
-
-```sh
-cmake -S . -B build -DDNSP_BUILD_TESTS=ON
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure
-```
-
-**CTest runs offline.** It opens no RPC connections and uses temporary Kerberos
-caches (file or `MEMORY`). `TMPDIR` selects the temporary directory.
-
-Tests are off by default. `DNSP_BUILD_TESTS=ON` builds both the offline suite
-and the [manual live test](#live-tests-manual-opt-in). A missing `ctest`
-triggers a CMake warning but does not prevent compilation.
-
-The `local` preset builds in `build/local` instead of `build`:
+Run from the repository root with the [dependencies](#requirements-and-compatibility) installed:
 
 ```sh
 cmake --preset local
@@ -25,9 +15,16 @@ cmake --build --preset local --parallel
 ctest --preset local
 ```
 
+The `local` preset builds Debug in `build/local`. For a manual build, pass
+`-DDNSP_BUILD_TESTS=ON` at configure time. Tests are off by default.
+
+**CTest runs offline.** It uses temporary Kerberos caches (files or `MEMORY`)
+and opens no RPC connections. `TMPDIR` selects the temporary directory.
+The build includes the [live test](#live-tests-manual-opt-in); CTest never runs it.
+
 ## Requirements and compatibility
 
-ALT p11 packages for the library and tests:
+On ALT p11:
 
 ```sh
 apt-get install cmake make gcc gcc-c++ pkg-config samba-devel samba-pidl \
@@ -37,24 +34,38 @@ apt-get install cmake make gcc gcc-c++ pkg-config samba-devel samba-pidl \
 | Component | Requirements |
 |---|---|
 | Build | CMake 3.20+, C11 compiler, make or equivalent, pkg-config, pthreads |
-| Samba SDK | 4.19+ with `ndr >= 3.0.1`, `ndr_nbt`, `dcerpc`, `samba-credentials`, `samba-hostconfig`, `samba-util`, `samba-errors`, `tevent-util` |
+| Samba SDK | 4.19+ with `ndr >= 3.0.1`, `ndr_nbt`, `dcerpc`, `samba-credentials`, `samba-hostconfig`, `samba-util`, `tevent-util`, `samba-errors` |
 | Code generation | Compatible Samba PIDL and matching Perl modules |
 | Development files | talloc, tevent, MIT Kerberos |
-| Tests | C++17 compiler and CTest |
+| Tests | C++17 compiler; CTest to run the suite |
 
-The build generates C sources from bundled IDL under `<build>/generated/`.
-It requires no downloads, domain controller (DC), Python, Doxygen or Check.
+The build uses bundled IDL. It needs no downloads, domain controller (DC),
+Python, Doxygen or Check. A missing `ctest` triggers a warning at configure time.
 
-**Verified on x86_64:** build and offline tests with Samba SDK `4.19.9-alt12`
-(p10 hasher) and `4.22.11-alt4` (p11). Live tests used the p11 SDK.
+### Client SDKs: build and offline tests
 
-**Unverified:** SDKs 4.20–4.21 and 4.23, other architectures and Windows DNS
-Server. Selecting an older IDL does not test an older SDK.
+| ALT environment (x86_64) | Samba SDK | Result |
+|---|---|---|
+| p10 hasher | `4.19.9-alt12` | Passed |
+| p11 | `4.22.11-alt4` | Passed |
+
+Other architectures and SDKs 4.20–4.21 and 4.23 remain unverified.
+Selecting an older IDL does not test an older SDK.
+
+### Domain controllers: live tests
+
+| Client SDK (p11) | DC version reported by the administrator | Kerberos read and write tests |
+|---|---|---|
+| `4.22.11-alt4` | p10, `4.19.9-alt12` | Passed in Debug and with sanitizers |
+| `4.22.11-alt4` | p11, `4.22.11` | Passed in Debug and with sanitizers |
+
+These runs tested MS-DNSP over RPC, not DNS queries on port 53.
+Samba DC 4.23 and Windows DNS Server remain unverified.
 
 ### IDL and PIDL selection
 
-With `DNSP_IDL_VARIANT=AUTO`, CMake reads the build SDK's `samba/version.h`.
-The DC version, `.pc` versions and `pidl --version` do not identify that SDK.
+`DNSP_IDL_VARIANT=AUTO` selects IDL from the SDK's `samba/version.h`.
+The remote DC, `.pc` versions and `pidl --version` do not identify the SDK.
 
 | Samba SDK | IDL | NDR helpers | Flag type |
 |---|---|---|---|
@@ -63,75 +74,61 @@ The DC version, `.pc` versions and `pidl --version` do not identify that SDK.
 | 4.21 | 4.21 | 4.20 | `ndr_flags_type` |
 | 4.22+ | 4.22 | 4.20 | `ndr_flags_type` |
 
-**IDL 4.22 requires PIDL 4.22+** for `headerhelper`. CMake finds `pidl` in
-`PATH` and tests generation of both IDLs on every configuration. Failure stops
-configuration without fallback. Diagnostics: `<build>/CMakeFiles/pidl-check/output.log`.
+**IDL 4.22 requires PIDL 4.22+** for `headerhelper`. CMake checks both IDLs
+at configuration and stops on failure. See `build/local/CMakeFiles/pidl-check/output.log`.
 
 ```sh
-rpm -q samba-devel samba-pidl  # ALT package versions
+rpm -q samba-devel samba-pidl
 pkg-config --modversion ndr dcerpc samba-util talloc tevent krb5
 ```
 
 For a custom SDK, set `PKG_CONFIG_PATH` and, if needed, `PKG_CONFIG_SYSROOT_DIR`.
-Headers and libraries must come from the same build. The runtime loader must
-also find those libraries.
+Use matching headers and libraries, including at runtime.
 
-To compare IDL snapshots on one SDK, use a separate build directory per variant
-(`4.19`, `4.21`, `4.22`). `PIDL_EXECUTABLE` overrides the generator in `PATH`:
+To compare IDLs (`4.19`, `4.21`, `4.22`), use separate build directories.
+`PIDL_EXECUTABLE` overrides `PATH`; the SDK still selects the NDR helpers.
 
 ```sh
-cmake -S . -B build-idl419 -DDNSP_BUILD_TESTS=ON \
+cmake -S . -B build/idl419 -DDNSP_BUILD_TESTS=ON \
     -DDNSP_IDL_VARIANT=4.19 -DPIDL_EXECUTABLE=/path/to/matching/pidl
-cmake --build build-idl419 --parallel
-ctest --test-dir build-idl419 --output-on-failure
+cmake --build build/idl419 --parallel
+ctest --test-dir build/idl419 --output-on-failure
 ```
 
-The SDK still selects the helpers for both the library and the NDR tests.
-Generated signatures are preserved. See [Samba sources and generation](samba/README.md).
+See [Samba sources and generation](samba/README.md) for generated files and signatures.
 
 ## Select tests and inspect failures
 
 ```sh
-ctest --test-dir build -N                                      # List tests
-ctest --test-dir build -L unit --output-on-failure              # By label
-ctest --test-dir build -R '^dnsp\.record\.' --output-on-failure # By name
-ctest --test-dir build -R '^dnsp\.rpc\.write_timeout$' -V       # Verbose output
+ctest --preset local -N                            # List tests
+ctest --preset local -L unit                       # Filter by label
+ctest --preset local -R '^dnsp\.compare\.'         # Filter by name
+ctest --preset local -R '^dnsp\.rpc\.write_timeout$' -V
 ```
 
-Each scenario runs in a separate process. Assertions remain active with `NDEBUG`.
+Each test runs in a separate process. Assertions remain active with `NDEBUG`.
+All tests carry the `local` label.
 
-| Test name or prefix | Label | Coverage |
+| Name or prefix | Other labels | Coverage |
 |---|---|---|
-| `dnsp.consumer.c`, `dnsp.record.*` | `consumer` | C11 and C++17 consumers, deep copies, self-assignment, TXT and all readable record types |
+| `dnsp.consumer.c`, `dnsp.record.*` | `consumer` | C11 and C++17, deep copies, self-assignment, TXT and all readable record types |
+| `dnsp.compare.*` | `consumer` | Names, zone information and properties, ordered address lists, nodes and record metadata |
 | `dnsp.auth.*` | `auth` | Missing, empty, expired and not-yet-valid Kerberos caches |
-| `dnsp.client.*` | `auth`, `unit` | NTLM credentials, Samba configuration isolation, Kerberos error categories and native codes |
-| `dnsp.error.*` | `unit` | Status mapping, message bounds, concurrent formatting and compound results |
-| `dnsp.internal.*` | `unit` | Names, conversions, malformed replies, ownership, allocation failures and compound writes |
-| `dnsp.ndr.*` | `ndr`, `unit` | Decoding [fixed Samba NDR vectors](tests/fixtures/ndr/README.md), truncated inputs and trailing data |
+| `dnsp.client.*` | `auth`, `unit` | NTLM, Samba configuration isolation and Kerberos errors |
+| `dnsp.error.*` | `unit` | Status mapping, concurrent diagnostics, message bounds and compound results |
+| `dnsp.internal.*` | `unit` | Simulated RPC replies, node counts, zone properties, metadata, lifetimes and allocation failures |
+| `dnsp.ndr.*` | `ndr`, `unit` | [Fixed Samba NDR vectors](tests/fixtures/ndr/README.md), malformed inputs and unsupported types |
 | `dnsp.rpc.*` | `rpc`, `unit` | tevent completion, timeouts, transport failures and server refusals |
-| `dnsp.consumer.installed` | `installed`, `consumer` | Private CMake installation and external C/C++ builds under `<build>/consumer-prefix` and `<build>/consumer-build` |
+| `dnsp.consumer.installed` | `installed`, `consumer` | Private installation and external C/C++ builds with `find_package(LibDnsp)` |
 
-The installed-consumer test covers `find_package(LibDnsp)`. `pkg-config` and
-RPM installation require separate checks.
-
-### Result ownership and compatibility
-
-- **Nodes:** `dnsp_node_info` replaced `has_records` and `has_children` with
-  `record_count` and `child_count`. Rebuild consumers and test `count != 0`
-  for presence. `node_count*` tests cover branch queries and failures. The CLI
-  retains its 0/1 columns.
-- **Zones:** `dnsp_zone_get_properties()` and `dnsp_zone_get_info()` share one
-  `ZoneInfo` response. Internal tests use simulated replies for policies,
-  IPv4/IPv6 lists and lifetime after client close. The NDR vectors cover
-  records and record arrays only.
-- **Records:** `record_metadata*` tests check borrowed flags and timestamps
-  across copies, edits and writes. A zero timestamp means static only when
-  `available` is set. The NDR tests verify metadata after freeing the input.
+Rebuild consumers of the former `dnsp_node_info` layout. Test `record_count`
+and `child_count` against zero instead of using `has_records` and `has_children`.
+The CLI retains its 0/1 columns.
 
 ## Sanitizers and memory checks
 
-The `asan` preset enables AddressSanitizer, UndefinedBehaviorSanitizer and leak
-detection with GCC or Clang. It uses the installed Samba libraries as built.
+The `asan` preset enables AddressSanitizer, UndefinedBehaviorSanitizer and
+leak detection with GCC or Clang. It uses the installed Samba libraries as built.
 
 ```sh
 cmake --preset asan
@@ -139,17 +136,17 @@ cmake --build --preset asan --parallel
 ctest --preset asan
 ```
 
-Run Valgrind on a **non-ASan build**. The following checks count definite,
-indirect and possible leaks as errors (exit code 99):
+Run Valgrind on the **non-ASan** build. Definite, indirect and possible
+leaks count as errors (exit code 99):
 
 ```sh
 check_leaks() {
     valgrind --leak-check=full --show-leak-kinds=all \
         --errors-for-leak-kinds=definite,indirect,possible --error-exitcode=99 "$@"
 }
-check_leaks build/tests/dnsp_test_internal allocation_failures
-check_leaks build/tests/dnsp_tevent_baseline
-check_leaks build/tests/dnsp_test_ndr array_children tests/fixtures/ndr/array_children.bin
+check_leaks build/local/tests/dnsp_test_internal allocation_failures
+check_leaks build/local/tests/dnsp_tevent_baseline
+check_leaks build/local/tests/dnsp_test_ndr array_children tests/fixtures/ndr/array_children.bin
 ```
 
 Known `possibly lost` reports remain unsuppressed and **fail strict checks**:
@@ -165,71 +162,68 @@ Known `possibly lost` reports remain unsuppressed and **fail strict checks**:
 python3 tests/mutate.py --output build/mutations.json
 ```
 
-The Python 3 script runs the baseline, then injects eight defects one at a time
-in a temporary tree. Only the expected assertion failure counts as detection.
-It uses the offline build dependencies and accepts `PIDL_EXECUTABLE` and
-`DNSP_IDL_VARIANT` as environment variables.
+The script runs a baseline, then injects eight defects individually in a
+temporary tree. Only the expected assertion failure counts as detection.
+It accepts `PIDL_EXECUTABLE` and `DNSP_IDL_VARIANT` as environment variables.
 
 ## Live tests: manual opt-in
 
-Real authentication and network RPC require a **dedicated Samba AD test DC**
-and a **separate, pre-created Kerberos cache**. Never use the application or
-default cache. The read-only run checks zone queries and repeated connections:
+Use a **dedicated Samba AD test DC** and a **separate Kerberos cache**.
+Never use the application or default cache. Use the DC's registered hostname:
+an alias with the same IP may lack a Kerberos service principal.
+
+This read-only run checks zone properties and repeated connections. The
+subshell removes its private cache on exit, including on failure:
 
 ```sh
-build/tests/dnsp_test_live dc.example.org FILE:/path/to/test-ccache
+(
+    set -e
+    file=$(mktemp "${XDG_RUNTIME_DIR:?}/dnsp-live.XXXXXXXX")
+    cache="FILE:$file"
+    trap 'kdestroy -c "$cache"' EXIT
+    kinit -c "$cache" user@EXAMPLE.ORG
+    build/local/tests/dnsp_test_live dc.example.org "$cache"
+)
 ```
 
-**Writes must target only zones created by this run.** Both write modes create
-a test zone and run common checks. For CRUD on one type (`A`, `AAAA`, `CNAME`,
-`MX`, `PTR`, `SRV` or `TXT`):
+**Write only to zones created by this run.** Append an option to the
+`dnsp_test_live` command above to enable writes:
 
-```sh
-build/tests/dnsp_test_live dc.example.org FILE:/path/to/test-ccache --write MX
-```
+| Option | Coverage |
+|---|---|
+| `--write MX` | CRUD for one type: `A`, `AAAA`, `CNAME`, `MX`, `PTR`, `SRV` or `TXT` |
+| `--write` | All seven types, tree navigation, renames, IPv4/IPv6 PTRs and snapshot lifetimes |
 
-The full run covers all seven types, tree navigation, renames, IPv4/IPv6 PTRs
-and snapshot lifetimes. **Check for reverse zones overlapping `198.18.0.0/16`
-first.** Automatic PTR selection can target a more specific existing zone.
-Skip the full run if the range is not isolated.
+**Skip the full run if any reverse zone overlaps `198.18.0.0/16`.**
+Automatic PTR selection can pick an existing, more specific zone.
 
-```sh
-build/tests/dnsp_test_live dc.example.org FILE:/path/to/test-ccache --write
-```
-
-The test skips existing IPv4 reverse-zone candidates and deletes only zones
-whose creation it confirmed. Cleanup is best-effort and may reconnect.
-
-**A timed-out write may have taken effect.** Inspect the reported zones after
-a crash, failed cleanup or unknown write outcome. The test leaves the cache
-intact; remove only the temporary test cache after the run.
+Cleanup may reconnect and deletes only confirmed test zones. A timed-out
+write may have succeeded. Inspect the zones after a crash, failed cleanup or
+unknown outcome. In replicated domains, allow time for deletions to propagate.
 
 ## Install and use from another project
 
-Set the prefix at **configure time**. Changing only `cmake --install --prefix`
-does not update `libdnsp.pc`. A relative `lib` directory gives the private
-installation a predictable layout:
+Set the prefix at **configure time**. `cmake --install --prefix` alone does
+not update `libdnsp.pc`. This private install uses a relative `lib` directory:
 
 ```sh
-prefix="$HOME/.local/opt/libdnsp"
+prefix="$PWD/build/prefix"
 cmake -S . -B build/install -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib
 cmake --build build/install --parallel
 cmake --install build/install
 ```
 
 Consumers include `<libdnsp/dnsp.h>`. Samba, Kerberos, talloc and tevent are
-required at runtime. See also the [C++17 and Qt examples](examples/cpp17/README.md).
+runtime dependencies. See the [C++17 and Qt examples](examples/cpp17/README.md).
 
 ### CMake
-
-Link an existing C or C++ target against `LibDnsp::dnsp`:
 
 ```cmake
 find_package(LibDnsp CONFIG REQUIRED)
 target_link_libraries(example PRIVATE LibDnsp::dnsp)
 ```
 
-Build and run the [external consumers](tests/consumer/CMakeLists.txt):
+Build the external C11 and C++17 consumers against the private install:
 
 ```sh
 cmake -S tests/consumer -B build/external -DCMAKE_PREFIX_PATH="$prefix"
@@ -239,12 +233,12 @@ ctest --test-dir build/external --output-on-failure
 
 ### pkg-config
 
-Build the same C consumer with the private library on its runtime search path:
+`dnsp.consumer.installed` covers CMake. Check `pkg-config` and RPM installation separately.
 
 ```sh
 export PKG_CONFIG_PATH="$prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 cc tests/local.c -o build/consumer-c $(pkg-config --cflags --libs libdnsp) \
-    -Wl,-rpath,"$(pkg-config --variable=libdir libdnsp)"
+    -Wl,-rpath,"$prefix/lib"
 ./build/consumer-c
 ```
 
@@ -254,6 +248,6 @@ and relocatable `.pc` files remain unverified.
 
 ## Automation
 
-The `local` and `asan` presets support repeatable offline runs. Record SDK
-versions and CTest logs. Keep credentials and production DC access out of CI.
-The repository includes no CI workflow.
+Use `local` and `asan` for repeatable offline runs. Record SDK versions and
+CTest logs. Keep credentials and production DC access out of CI. The repository
+includes no CI workflow.
