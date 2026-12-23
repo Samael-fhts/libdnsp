@@ -44,9 +44,10 @@ offline. Use separate build directories to keep both Qt versions.
 
 ## Read from a server
 
-The network examples take a domain controller (DC) and an explicit Kerberos
-cache name. Each shell block creates a private cache and destroys it on exit,
-including on failure. Set `XDG_RUNTIME_DIR` to a private runtime directory.
+Use the domain controller's registered DNS name for Kerberos. An alias can
+resolve to the same IP address but lack a service principal. Each shell block
+creates a private cache under `XDG_RUNTIME_DIR` and destroys it on exit,
+including on failure.
 
 ```sh
 (

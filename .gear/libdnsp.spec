@@ -61,5 +61,5 @@ cp -p samba/README.md SAMBA.md
 %_libdir/cmake/LibDnsp/
 
 %changelog
-* Tue Dec 01 2026 Semyon Knyazev <samael@altlinux.org> 0.0.1-alt1
+* Wed Dec 23 2026 Semyon Knyazev <samael@altlinux.org> 0.0.1-alt1
 - Initial build for ALT Linux.

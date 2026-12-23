@@ -6,8 +6,8 @@ authentication.
 
 The public C API also works with C++ and exposes no Qt or Samba types.
 
-Zone management and record CRUD are implemented. NS and SOA records can be read
-but not modified.
+libdnsp manages zones, lists child nodes and edits A, AAAA, CNAME, MX, PTR,
+SRV and TXT records. NS and SOA records are read-only.
 
 ## Build and test
 
@@ -30,9 +30,10 @@ ctest --test-dir build --output-on-failure
 
 The default tests run offline and do not modify DNS. Live tests are opt-in.
 
-Build and offline checks have passed on x86_64 with SDK 4.19.9 (p10) and
-4.22.11 (p11); live checks used SDK 4.22.11. SDK 4.20–4.21 builds remain
-unverified; selecting an older IDL alone does not establish compatibility.
+On x86_64, builds and offline tests passed with Samba SDKs 4.19.9 and 4.22.11.
+A client built with SDK 4.22.11 passed Kerberos read and write tests against
+Samba AD DCs 4.19.9, 4.22.11 and 4.23.13. See the
+[compatibility matrices](TESTING.md#requirements-and-compatibility).
 
 ## Install and use
 
@@ -43,6 +44,7 @@ for a user-owned prefix, `find_package` and `pkg-config` examples.
 
 ## Further reading
 
+- [Release notes](CHANGELOG.md)
 - [Build requirements and testing](TESTING.md)
 - [NDR decoding fixtures and tests](tests/fixtures/ndr/README.md)
 - [Samba sources and IDL generation](samba/README.md)

@@ -41,10 +41,11 @@ counts instead of presence flags. Counts can exceed one.
 - `dnsp_name_equal()` matches DNS names independently of ASCII case and the
   optional final dot. It can match zones on one server or nodes in one zone.
 
-- `dnsp_zone_info_equal()` compares all basic zone fields, including the
-  optional directory DN byte for byte. `dnsp_zone_properties_equal()` compares
-  extended properties, including server status and ordered lists of numeric
-  IP addresses.
+- `dnsp_zone_info_equal()` compares all basic zone fields. The optional
+  directory DN must match byte for byte, without LDAP normalization.
+
+- `dnsp_zone_properties_equal()` compares all extended properties, including
+  server status. IP addresses must match by numeric value in server order.
 
 - `dnsp_zone_create()` creates AD-integrated primary zones with domain or
   forest scope. Defaults are domain scope, secure dynamic updates and aging
@@ -91,8 +92,9 @@ counts instead of presence flags. Counts can exceed one.
 ### Writes and error handling
 
 - `dnsp_record_rename()` moves one record within a zone. It matches the
-  source by type and data, adds the destination with the supplied TTL, then
-  deletes the original. A failed deletion can leave both copies in place.
+  source by type and RDATA, ignoring TTL, then adds the record at the new
+  owner with the supplied TTL. If deleting the original fails, both copies
+  may remain.
 
 - `dnsp_address_ptr_create()` adds an A or AAAA record followed by its PTR.
   Both zones must exist on the same server. An omitted reverse zone selects
@@ -131,6 +133,11 @@ counts instead of presence flags. Counts can exceed one.
   for SDK 4.22 and newer requires PIDL 4.22 or newer.
 
 - Bundled NDR helpers replace direct linkage to Samba's private NDR library.
+
+- A client built with Samba SDK 4.22.11 passed Kerberos read and write tests
+  against Samba AD DCs 4.19.9, 4.22.11 and 4.23.13. A separate check verified
+  [zone and record replication](TESTING.md#cross-dc-replication) across all
+  three versions.
 
 - [C++17 and Qt 5/6 examples](examples/cpp17/README.md) cover ownership,
   matching names, comparing snapshots and passing data from a worker to the UI.

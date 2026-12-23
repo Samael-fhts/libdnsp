@@ -49,18 +49,41 @@ Python, Doxygen or Check. A missing `ctest` triggers a warning at configure time
 | p10 hasher | `4.19.9-alt12` | Passed |
 | p11 | `4.22.11-alt4` | Passed |
 
-Other architectures and SDKs 4.20–4.21 and 4.23 remain unverified.
-Selecting an older IDL does not test an older SDK.
+SDKs 4.20, 4.21 and 4.23 remain unverified, as do architectures other than
+x86_64. Selecting an older IDL does not test an older SDK.
 
 ### Domain controllers: live tests
 
-| Client SDK (p11) | DC version reported by the administrator | Kerberos read and write tests |
-|---|---|---|
-| `4.22.11-alt4` | p10, `4.19.9-alt12` | Passed in Debug and with sanitizers |
-| `4.22.11-alt4` | p11, `4.22.11` | Passed in Debug and with sanitizers |
+The Debug and sanitizer builds used Samba SDK `4.22.11-alt4` on ALT p11
+x86_64. Each ran `dnsp_test_live` twice per DC using Kerberos: once read-only
+and once with `--write`. All 12 runs passed.
 
-These runs tested MS-DNSP over RPC, not DNS queries on port 53.
-Samba DC 4.23 and Windows DNS Server remain unverified.
+| ALT branch on DC | Reported Samba DC version | Debug | Debug with ASan, UBSan and leak detection |
+|---|---|---|---|
+| p10 | `4.19.9-alt12` | Passed | Passed |
+| p11 | `4.22.11` | Passed | Passed |
+| Sisyphus | `4.23.13-alt1` | Passed | Passed |
+
+These [live tests](#live-tests-manual-opt-in) exercise MS-DNSP over RPC,
+not DNS queries on port 53. Windows DNS Server remains unverified.
+
+### Cross-DC replication
+
+A separate check used the Debug client and all three DCs in one domain.
+After each write the client opened fresh connections to all three DCs and
+waited for the expected state before continuing.
+
+| Step | Write target | Expected state on each DC |
+|---|---|---|
+| Create a domain-scoped zone | Sisyphus | Zone present |
+| Add an A record | Sisyphus | `192.0.2.41`, TTL 300 s |
+| Update the address and TTL | p10 | `192.0.2.42`, TTL 600 s |
+| Delete the record | p11 | Record absent, zone present |
+| Delete the zone | Sisyphus | Zone absent |
+
+All 15 checks passed without forcing replication. The final zone lists
+matched the originals on every DC. This scenario is separate from
+`dnsp_test_live --write`, which targets one DC per run.
 
 ### IDL and PIDL selection
 
